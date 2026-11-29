@@ -871,11 +871,15 @@ const getPrescriptionSuggestions = asyncHandler(async (req, res) => {
     const trimmedDiagnosis = String(diagnosis || '').trim();
 
     if (!trimmedSymptoms && !trimmedDiagnosis) {
-        return res.status(200).json({
+        const emptyResponse = {
             success: true,
             message: 'No symptoms or diagnosis provided for suggestions',
             data: [],
-        });
+        };
+        if (String(req.query?.include_other_meds || '') === '1') {
+            emptyResponse.other_medications = [];
+        }
+        return res.status(200).json(emptyResponse);
     }
 
     // CASE 1: Search patient's own history
@@ -956,12 +960,140 @@ const getPrescriptionSuggestions = asyncHandler(async (req, res) => {
         )
     );
 
-    return res.status(200).json({
+    let uniqueOtherMedSets = [];
+    let isOtherMedPatientHistoryUsed = false;
+
+    if (String(req.query?.include_other_meds || '') === '1') {
+        let otherMedRows = [];
+
+        if (patientMatchConditions.length > 0) {
+            const sqlPatientOtherMeds = `
+                SELECT 
+                    c.id AS consultation_id,
+                    c.symptoms,
+                    c.diagnosis,
+                    cm.id AS medication_id,
+                    cm.medicine_value,
+                    cm.remark,
+                    cm.remark_hi,
+                    cm.is_manual_entry,
+                    mppi.amount
+                FROM tbl_consultations c
+                JOIN tbl_appointments a ON a.appointment_id = c.appointment_id
+                JOIN tbl_consultation_medications cm ON cm.consultation_id = c.id
+                LEFT JOIN tbl_medical_prescription_pricing mpp ON mpp.consultation_id = c.id
+                LEFT JOIN tbl_medical_prescription_pricing_items mppi 
+                    ON mppi.pricing_id = mpp.id AND mppi.consultation_medication_id = cm.id
+                WHERE a.fk_patient_id = ? 
+                  AND a.is_active = 1 
+                  AND cm.medicine_type = 'TEXT'
+                  AND (cm.added_by_role IS NULL OR UPPER(cm.added_by_role) <> 'MEDICAL')
+                  AND (mppi.dispense_status IS NULL OR mppi.dispense_status <> 'VOID')
+                  AND (${patientMatchConditions.join(' OR ')})
+                ORDER BY c.created_at DESC, c.id DESC, cm.id ASC
+                LIMIT 100
+            `;
+            otherMedRows = await query(sqlPatientOtherMeds, patientMatchParams);
+            if (otherMedRows.length > 0) {
+                isOtherMedPatientHistoryUsed = true;
+            }
+        }
+
+        if (otherMedRows.length === 0) {
+            const globalMatchConditions = [];
+            const globalMatchParams = [];
+
+            if (trimmedSymptoms) {
+                globalMatchConditions.push(`LOWER(c.symptoms) LIKE ? OR LOWER(c.disease) LIKE ?`);
+                globalMatchParams.push(`%${trimmedSymptoms.toLowerCase()}%`, `%${trimmedSymptoms.toLowerCase()}%`);
+            }
+            if (trimmedDiagnosis) {
+                globalMatchConditions.push(`LOWER(c.diagnosis) LIKE ? OR LOWER(c.disease) LIKE ?`);
+                globalMatchParams.push(`%${trimmedDiagnosis.toLowerCase()}%`, `%${trimmedDiagnosis.toLowerCase()}%`);
+            }
+
+            if (globalMatchConditions.length > 0) {
+                const sqlGlobalOtherMeds = `
+                    SELECT 
+                        c.id AS consultation_id,
+                        c.symptoms,
+                        c.diagnosis,
+                        cm.id AS medication_id,
+                        cm.medicine_value,
+                        cm.remark,
+                        cm.remark_hi,
+                        cm.is_manual_entry,
+                        mppi.amount
+                    FROM tbl_consultations c
+                    JOIN tbl_appointments a ON a.appointment_id = c.appointment_id
+                    JOIN tbl_consultation_medications cm ON cm.consultation_id = c.id
+                    LEFT JOIN tbl_medical_prescription_pricing mpp ON mpp.consultation_id = c.id
+                    LEFT JOIN tbl_medical_prescription_pricing_items mppi 
+                        ON mppi.pricing_id = mpp.id AND mppi.consultation_medication_id = cm.id
+                    WHERE a.is_active = 1 
+                      AND cm.medicine_type = 'TEXT'
+                      AND (cm.added_by_role IS NULL OR UPPER(cm.added_by_role) <> 'MEDICAL')
+                      AND (mppi.dispense_status IS NULL OR mppi.dispense_status <> 'VOID')
+                      AND (${globalMatchConditions.join(' OR ')})
+                    ORDER BY c.created_at DESC, c.id DESC, cm.id ASC
+                    LIMIT 100
+                `;
+                otherMedRows = await query(sqlGlobalOtherMeds, globalMatchParams);
+            }
+        }
+
+        const consultationMap = new Map();
+        for (const row of otherMedRows) {
+            const cId = row.consultation_id;
+            if (!consultationMap.has(cId)) {
+                consultationMap.set(cId, {
+                    consultation_id: cId,
+                    symptoms: row.symptoms,
+                    diagnosis: row.diagnosis,
+                    items: [],
+                });
+            }
+            const medVal = String(row.medicine_value || '').trim();
+            if (medVal) {
+                consultationMap.get(cId).items.push({
+                    medication_id: row.medication_id,
+                    medicine_value: medVal,
+                    remark: row.remark ? String(row.remark).trim() : '',
+                    remark_hi: row.remark_hi ? String(row.remark_hi).trim() : '',
+                    is_manual_entry: Boolean(row.is_manual_entry),
+                    amount: row.amount != null ? row.amount : '',
+                });
+            }
+        }
+
+        const seenSignatures = new Set();
+        for (const consult of consultationMap.values()) {
+            if (consult.items.length === 0) continue;
+            const signature = consult.items
+                .map((item) => `${item.medicine_value.toLowerCase()}:::${(item.remark || '').toLowerCase()}`)
+                .sort()
+                .join('|||');
+            if (!seenSignatures.has(signature)) {
+                seenSignatures.add(signature);
+                uniqueOtherMedSets.push(consult);
+            }
+            if (uniqueOtherMedSets.length >= 20) break;
+        }
+    }
+
+    const responsePayload = {
         success: true,
         message: 'Prescription suggestions fetched successfully',
         basis: isPatientHistoryUsed ? 'PATIENT_HISTORY' : 'GLOBAL_HISTORY',
         data: uniqueSuggestions,
-    });
+    };
+
+    if (String(req.query?.include_other_meds || '') === '1') {
+        responsePayload.other_medications = uniqueOtherMedSets;
+        responsePayload.other_medications_basis = isOtherMedPatientHistoryUsed ? 'PATIENT_HISTORY' : 'GLOBAL_HISTORY';
+    }
+
+    return res.status(200).json(responsePayload);
 });
 
 module.exports = {

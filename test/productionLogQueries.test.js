@@ -28,6 +28,29 @@ test('matching patient history keeps priority and empty input runs no suggestion
  const empty=await invoke(handler,{query:{appointment_id:1}});assert.equal(empty.data.length,0);assert.equal(searches,1);
 });
 
+test('include_other_meds fetches and groups TEXT medication suggestions',async()=>{
+ const queries=[];
+ const handler=loadSuggestions(async(sql,params)=>{
+  if(sql.startsWith('SELECT fk_patient_id'))return [{fk_patient_id:7}];
+  queries.push(sql);
+  if(sql.includes('GROUP BY TRIM(c.quick_formula_input)'))return [{quick_formula_input:'123'}];
+  if(sql.includes("cm.medicine_type = 'TEXT'")) {
+    return [
+      {consultation_id:101,symptoms:'cough',diagnosis:'allergy',medication_id:1,medicine_value:'Cough Syrup - 100ml',remark:'2 चम्मच',remark_hi:'2 चम्मच',is_manual_entry:0,amount:'150'},
+      {consultation_id:101,symptoms:'cough',diagnosis:'allergy',medication_id:2,medicine_value:'Five Phos 6X',remark:'4 गोली',remark_hi:'4 गोली',is_manual_entry:0,amount:'120'},
+    ];
+  }
+  return [];
+ });
+ const result=await invoke(handler,{query:{appointment_id:1,symptoms:'cough',include_other_meds:'1'}});
+ assert.equal(result.success,true);
+ assert.deepEqual(Array.from(result.data),['123']);
+ assert.equal(result.other_medications.length,1);
+ assert.equal(result.other_medications[0].items.length,2);
+ assert.equal(result.other_medications[0].items[0].medicine_value,'Cough Syrup - 100ml');
+ assert.equal(result.other_medications_basis,'PATIENT_HISTORY');
+});
+
 test('real DB strict SQL: patient/global suggestions and actual family-member edit',{
  skip:process.env.RUN_CLINIC_LOG_DB_TEST!=='1',
 },async()=>{

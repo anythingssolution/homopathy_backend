@@ -675,12 +675,16 @@ const registerUser = asyncHandler(async (req, res) => {
         throw new AppError('area / mohalla / colony is required', 400);
     }
 
-    if (!normalizedPincode || !/^\d{6}$/.test(normalizedPincode)) {
+    if (normalizedPincode && !/^\d{6}$/.test(normalizedPincode)) {
         throw new AppError('pincode must be a valid 6-digit number', 400);
     }
 
     if (!normalizedCity) {
         throw new AppError('city is required', 400);
+    }
+
+    if (!normalizedState) {
+        throw new AppError('state is required', 400);
     }
 
     const normalizedAddress = [
