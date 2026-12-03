@@ -22,6 +22,7 @@ function loadHandler(calls) {
         constructor(message, status) { super(message); this.status = status; }
     }
     return vm.runInNewContext(`${source.slice(start, end)}; updateReceptionistPatient`, {
+        rememberPatientAddress: async () => {},
         asyncHandler: (handler) => handler,
         AppError,
         toPositiveInt: (value) => Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : null,

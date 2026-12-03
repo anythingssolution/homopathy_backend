@@ -10,6 +10,7 @@ db.withTransaction=async handler=>{
     try{return await handler({execute:async(sql,params)=>{
         if(sql.includes('SELECT')&&sql.includes('FROM master_users')) return [[{...row}]];
         if(sql.includes('UPDATE master_users')) {assert.equal(params.at(-1),42);const fields=sql.match(/SET ([\s\S]+)WHERE id/)[1].split(',').map(v=>v.trim().split(' ')[0]);fields.forEach((field,i)=>{row[field]=params[i];});return [{affectedRows:1}];}
+        if(/INSERT INTO master_(cities|areas|vidhan_sabhas)/.test(sql)) return [{affectedRows:1,insertId:1}];
         if(sql.includes('INSERT INTO log_user_profile_updates')) {audit.push(params);return [{insertId:1}];}
         throw new Error('Unexpected query');
     }});}catch(e){row=original;audit=oldAudit;throw e;}

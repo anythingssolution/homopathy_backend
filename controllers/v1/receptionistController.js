@@ -1,3 +1,4 @@
+const { rememberPatientAddress } = require('../../services/addressSuggestionService');
 const { normalizeOptionalAddressFields } = require('../../utils/patientAddressFields');
 const { guardFamilyMemberCreation } = require('../../services/familyMemberDuplicateService');
 const { attachTimingNotices } = require('../../services/slotTimingNoticeService');
@@ -1172,6 +1173,7 @@ const updateReceptionistPatient = asyncHandler(async (req, res) => {
                 );
 
             }
+            await rememberPatientAddress(connection, patientId);
             return {
                 patient: {
                     patient_id: patientId,
@@ -1289,6 +1291,7 @@ const updateReceptionistPatient = asyncHandler(async (req, res) => {
             [patientId]
         );
 
+        await rememberPatientAddress(connection, patientId);
         return {
             patient: updatedRows[0],
             changed_fields: changedFields,
@@ -1872,6 +1875,8 @@ const createAppointmentByReceptionist = asyncHandler(async (req, res) => {
                 }];
             }
         }
+
+        await rememberPatientAddress(connection, resolvedPatientId);
 
         if (bookedForType === BOOKED_FOR_TYPES.FAMILY_MEMBER) {
             if (!resolvedPatientId) {

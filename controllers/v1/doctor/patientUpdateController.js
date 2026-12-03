@@ -1,3 +1,4 @@
+const { rememberPatientAddress } = require('../../../services/addressSuggestionService');
 const { normalizeOptionalAddressFields } = require('../../../utils/patientAddressFields');
 const {
     query,
@@ -247,6 +248,7 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
                 );
 
             }
+            await rememberPatientAddress(connection, patientId);
             return {
                 patient: {
                     patient_id: patientId,
@@ -362,6 +364,7 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
             [patientId]
         );
 
+        await rememberPatientAddress(connection, patientId);
         return {
             patient: updatedRows[0],
             changed_fields: changedFields,

@@ -29,6 +29,7 @@ for (const [file, name] of [['authController', 'registerUser'], ['staffPatientCo
             return [{ insertId: 7 }];
         }};
         const globals = {
+            rememberPatientAddress: async () => {},
             asyncHandler: fn => fn, AppError, normalizeAgePayload, normalizeOptionalAddressFields,
             normalizeOptionalText: v => v == null ? null : String(v).trim() || null,
             validateEmail: () => true, validateGender: () => true, validateMobile: () => true,

@@ -1,3 +1,4 @@
+const { rememberPatientAddress } = require('../../services/addressSuggestionService');
 const { normalizeOptionalAddressFields } = require('../../utils/patientAddressFields');
 const bcrypt = require('bcryptjs');
 const { randomUUID } = require('crypto');
@@ -220,6 +221,7 @@ const createRegisteredPatient = asyncHandler(async (req, res) => {
             action = 'CREATE_PATIENT';
         }
 
+        await rememberPatientAddress(connection, patientId);
         const [rows] = await connection.execute(
             `SELECT
                 u.id AS patient_id,
@@ -364,6 +366,7 @@ const updateRegisteredPatient = asyncHandler(async (req, res) => {
             ]
         );
 
+        await rememberPatientAddress(connection, patientAccountId);
         await auditRegistrationIdChange(connection, {
             patientId: patientAccountId, oldUuid: patientRows[0].uuid,
             uuid: payload.patient_uuid, actor: req.user, ip: actorIp,

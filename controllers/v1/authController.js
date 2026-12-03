@@ -1,3 +1,4 @@
+const { rememberPatientAddress } = require('../../services/addressSuggestionService');
 const { normalizeOptionalAddressFields } = require('../../utils/patientAddressFields');
 const { buildProfileAddressUpdate } = require('../../utils/profileAddress');
 const bcrypt = require('bcryptjs');
@@ -744,6 +745,7 @@ const registerUser = asyncHandler(async (req, res) => {
             ]
         );
 
+        await rememberPatientAddress(connection, insertResult.insertId);
         return insertResult;
     });
 
@@ -1284,6 +1286,7 @@ const updateCurrentPatientProfile = asyncHandler(async (req, res) => {
             [req.user.id]
         );
 
+        await rememberPatientAddress(connection, req.user.id);
         const previousSnapshot = buildProfileAuditSnapshot(existingUser);
         const nextSnapshot = buildProfileAuditSnapshot(updatedPatientRows[0]);
         const profileChangeSet = buildProfileAuditChangeSet(previousSnapshot, nextSnapshot);

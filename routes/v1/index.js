@@ -21,6 +21,7 @@ const webhookRoutes = require('./webhookRoutes');
 const router = express.Router();
 
 router.use('/auth', authRoutes);
+router.use('/address-suggestions', require('./addressSuggestionRoutes'));
 router.use('/appointments', appointmentRoutes);
 router.use('/family-members', familyMemberRoutes);
 router.use('/doctors', doctorRoutes);

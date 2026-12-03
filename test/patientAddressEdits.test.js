@@ -33,16 +33,17 @@ function fixture(role, branchAllowed = true, { familyOwner = 7, familyActive = 1
             columns.slice(0, -1).forEach((column, i) => { patient[column] = values[i]; });
             return [{ affectedRows: 1 }];
         }
+        if (/INSERT INTO master_(cities|areas|vidhan_sabhas)/.test(sql)) return [{ affectedRows: 1, insertId: 1 }];
         if (sql.includes('INSERT INTO log_user_profile_updates')) { audits.push(values); return [{ insertId: 1 }]; }
         throw new Error(`Unexpected query: ${sql}`);
     }};
-    const shared = { AppError, asyncHandler: fn => fn, toPositiveInt: v => Number(v) > 0 ? Number(v) : null,
+    const shared = { rememberPatientAddress: require('../services/addressSuggestionService').rememberPatientAddress, AppError, asyncHandler: fn => fn, toPositiveInt: v => Number(v) > 0 ? Number(v) : null,
         withTransaction: async fn => { const previous = { ...patient }; try { return await fn(connection); } catch (error) { patient = previous; throw error; } } };
     let source, handler;
     if (role === 'doctor') {
         source = fs.readFileSync(require.resolve('../controllers/v1/doctor/patientUpdateController'), 'utf8');
         const module = { exports: {} };
-        vm.runInNewContext(source, { module, require: name => name === './shared' ? shared : name.endsWith('/age') ? age : { normalizeOptionalAddressFields } });
+        vm.runInNewContext(source, { module, require: name => name.endsWith('/addressSuggestionService') ? require('../services/addressSuggestionService') : name === './shared' ? shared : name.endsWith('/age') ? age : { normalizeOptionalAddressFields } });
         handler = module.exports.updateDoctorPatient;
     } else {
         source = fs.readFileSync(require.resolve('../controllers/v1/receptionistController'), 'utf8');

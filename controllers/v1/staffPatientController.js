@@ -1,3 +1,4 @@
+const { rememberPatientAddress } = require('../../services/addressSuggestionService');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { randomUUID } = require('crypto');
@@ -149,6 +150,7 @@ const createStaffPatient = asyncHandler(async (req, res) => {
             ]
         );
 
+        await rememberPatientAddress(connection, insertResult.insertId);
         return insertResult.insertId;
     });
 
