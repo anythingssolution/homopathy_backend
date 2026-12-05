@@ -1,3 +1,4 @@
+const { medicineSessionSql } = require('../../../utils/billingSessionSql');
 const { buildScopedBillingReportCte, query } = require('./shared');
 
 const SESSION_TYPE_SQL = `CASE
@@ -9,6 +10,10 @@ END`;
 
 const getRevenueByConsultantReport = async (filters) => {
     const { cte, params } = buildScopedBillingReportCte(filters);
+    // Repeat/direct billing follows the actual same-branch evening start on the bill date.
+    const sessionTypeSql = filters.includeUnassigned
+        ? SESSION_TYPE_SQL.replace('CASE', `CASE WHEN b.appointment_id IS NULL THEN (${medicineSessionSql('b.created_at')}) WHEN s.id IS NULL THEN 'no_slot'`)
+        : SESSION_TYPE_SQL;
 
     const revenuePromise = query(
         `${cte}
@@ -18,7 +23,7 @@ const getRevenueByConsultantReport = async (filters) => {
             d.uuid AS doctor_uuid,
             COALESCE(bp.payment_mode, 'UNPAID') AS payment_mode,
             COUNT(DISTINCT b.id) AS total_bills,
-            COUNT(DISTINCT c.id) AS total_consultations,
+            COUNT(DISTINCT ${filters.includeUnassigned ? 'CASE WHEN b.appointment_id IS NOT NULL THEN c.id END' : 'c.id'}) AS total_consultations,
             COALESCE(SUM(CASE WHEN b.bill_type = 'CONSULTATION' THEN b.total_amount ELSE 0 END), 0) AS consultation_revenue,
             COALESCE(SUM(CASE WHEN b.bill_type = 'CONSULTATION' THEN b.paid_amount ELSE 0 END), 0) AS consultation_paid,
             COALESCE(SUM(CASE
@@ -41,7 +46,10 @@ const getRevenueByConsultantReport = async (filters) => {
             COALESCE(SUM(b.total_amount), 0) AS total_net_revenue,
             COALESCE(SUM(b.paid_amount), 0) AS total_paid_revenue,
             COALESCE(SUM(b.pending_amount), 0) AS total_pending_revenue,
-            ${SESSION_TYPE_SQL} AS session_type
+            CASE WHEN b.appointment_id IS NOT NULL THEN 'visit'
+                WHEN b.consultation_id IS NULL OR COALESCE(b.remark, '') LIKE '%Medical Only%' THEN 'medical_only'
+                ELSE 'repeat' END AS medicine_flow,
+            ${sessionTypeSql} AS session_type
          FROM scoped_bills b
          LEFT JOIN (
             SELECT
@@ -84,7 +92,7 @@ const getRevenueByConsultantReport = async (filters) => {
          LEFT JOIN tbl_appointments session_a ON session_a.appointment_id = COALESCE(b.appointment_id, c.appointment_id)
          LEFT JOIN master_slots s ON s.id = session_a.fk_slot_id
          ${filters.includeUnassigned ? '' : 'WHERE c.doctor_id IS NOT NULL'}
-         GROUP BY c.doctor_id, d.full_name, d.uuid, payment_mode, session_type
+         GROUP BY c.doctor_id, d.full_name, d.uuid, payment_mode, session_type, medicine_flow
          ORDER BY total_gross_revenue DESC, doctor_name ASC`,
         params
     );
@@ -94,9 +102,9 @@ const getRevenueByConsultantReport = async (filters) => {
     const countsPromise = filters.includeConsultationCounts ? query(
         `${cte}
          SELECT c.doctor_id,
-            COUNT(DISTINCT c.id) AS total_consultations,
-            COUNT(DISTINCT CASE WHEN (${SESSION_TYPE_SQL}) = 'morning' THEN c.id END) AS morning_consultations,
-            COUNT(DISTINCT CASE WHEN (${SESSION_TYPE_SQL}) = 'evening' THEN c.id END) AS evening_consultations
+            COUNT(DISTINCT ${filters.includeUnassigned ? 'CASE WHEN b.appointment_id IS NOT NULL THEN c.id END' : 'c.id'}) AS total_consultations,
+            COUNT(DISTINCT CASE WHEN b.appointment_id IS NOT NULL AND (${sessionTypeSql}) = 'morning' THEN c.id END) AS morning_consultations,
+            COUNT(DISTINCT CASE WHEN b.appointment_id IS NOT NULL AND (${sessionTypeSql}) = 'evening' THEN c.id END) AS evening_consultations
          FROM scoped_bills b
          LEFT JOIN tbl_consultations c ON (c.id = b.consultation_id OR c.appointment_id = b.appointment_id)
          LEFT JOIN tbl_appointments session_a ON session_a.appointment_id = COALESCE(b.appointment_id, c.appointment_id)
@@ -110,6 +118,7 @@ const getRevenueByConsultantReport = async (filters) => {
     return {
         morning: rows.filter((r) => r.session_type === 'morning'),
         evening: rows.filter((r) => r.session_type === 'evening'),
+        ...(filters.includeUnassigned ? { no_slot: rows.filter((r) => r.session_type === 'no_slot') } : {}),
         ...(counts === null ? {} : { consultation_counts: counts }),
     };
 };

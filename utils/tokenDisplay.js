@@ -112,7 +112,8 @@ const decorateTokenFields = (
         const slotId = payload.fk_slot_id;
         let appointmentDate = payload.appointment_date;
         const slotStartTime = payload[startTimeField] || payload.slot_start_time;
-        const tokenNumber = payload[tokenField];
+        // Dashboard planned time belongs to the booked token, never its mutable queue index.
+        const tokenNumber = displayTokenValue;
 
         if (branchId && slotId && appointmentDate && slotStartTime && tokenNumber) {
             if (appointmentDate instanceof Date) {

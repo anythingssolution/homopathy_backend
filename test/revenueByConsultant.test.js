@@ -24,6 +24,7 @@ test('consultant revenue report separates test/lab and courier revenue without d
                 capturedParams = params;
                 return [
                     { doctor_id: 1, session_type: 'morning', test_lab_revenue: 150, courier_medicine_revenue: 500, courier_charge_revenue: 50, courier_revenue: 550 },
+                    { doctor_id: 1, session_type: 'no_slot', total_net_revenue: 300, total_paid_revenue: 200 },
                     { doctor_id: 2, session_type: 'evening', test_lab_revenue: 75, courier_medicine_revenue: 250, courier_charge_revenue: 25, courier_revenue: 275 },
                 ];
             },
@@ -47,12 +48,24 @@ test('consultant revenue report separates test/lab and courier revenue without d
     const getRevenueByConsultantReport = require('../services/reports/billing/revenueByConsultant');
     const report = await getRevenueByConsultantReport({});
 
+    const branchReport = await getRevenueByConsultantReport({ includeUnassigned: true });
+    assert.equal(branchReport.no_slot.length, 1);
+    assert.equal(branchReport.no_slot[0].total_net_revenue, 300);
+    assert.equal(branchReport.morning.length, 1);
+    assert.equal(branchReport.evening.length, 1);
+    assert.match(capturedSql, /billing_session.session_started_at <= b.created_at/);
+    assert.match(capturedSql, /billing_session.fk_branch_id = b.fk_branch_id/);
+    assert.match(capturedSql, /billing_session.appointment_date = DATE\(b.created_at\)/);
+    await getRevenueByConsultantReport({});
+    assert.doesNotMatch(capturedSql, /THEN 'no_slot'/);
     assert.equal(report.morning[0].test_lab_revenue, 150);
     assert.equal(report.morning[0].courier_medicine_revenue, 500);
     assert.equal(report.morning[0].courier_charge_revenue, 50);
     assert.equal(report.morning[0].courier_revenue, 550);
     assert.equal(report.evening[0].test_lab_revenue, 75);
     assert.deepEqual(capturedParams, ['2026-08-22']);
+    assert.match(capturedSql, /AS medicine_flow/);
+    assert.match(capturedSql, /GROUP BY c.doctor_id, d.full_name, d.uuid, payment_mode, session_type, medicine_flow/);
     assert.match(capturedSql, /AS test_lab_revenue/);
     assert.match(capturedSql, /AS courier_medicine_revenue/);
     assert.match(capturedSql, /AS courier_charge_revenue/);

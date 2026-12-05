@@ -1,3 +1,4 @@
+const { medicineSessionSql } = require('../../utils/billingSessionSql');
 const { consultationPositionSql } = require('../../utils/consultationPosition');
 const { query, withTransaction } = require('../../config/db');
 const AppError = require('../../utils/AppError');
@@ -373,6 +374,7 @@ const listBills = asyncHandler(async (req, res) => {
             a.original_token_number,
             a.current_token_number AS token_number,
             ${consultationPositionSql} AS queue_position,
+            ${isBranchBillingRead(req) ? `CASE WHEN b.appointment_id IS NULL THEN (${medicineSessionSql('b.created_at')}) ELSE NULL END` : 'NULL'} AS billing_session,
             s.slot_name,
             COALESCE(sto.override_start_time, s.start_time) AS start_time,
             COALESCE(sto.override_end_time, s.end_time) AS end_time,
@@ -833,6 +835,7 @@ const listBillPayments = asyncHandler(async (req, res) => {
             b.delivery_mode,
             a.original_token_number,
             a.current_token_number AS token_number,
+            ${isBranchBillingRead(req) ? `CASE WHEN b.appointment_id IS NULL THEN (${medicineSessionSql('bp.collected_at')}) ELSE NULL END` : 'NULL'} AS billing_session,
             s.slot_name,
             s.start_time,
             bp.patient_id,
