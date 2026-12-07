@@ -1,4 +1,11 @@
 const { rememberPatientAddress } = require('../../services/addressSuggestionService');
+const {
+    softDeletePatient,
+    softDeleteFamilyMember,
+    listRecentlyDeletedRecords,
+    restorePatient,
+    restoreFamilyMember,
+} = require('../../services/patientSoftDeleteService');
 const { normalizeOptionalAddressFields } = require('../../utils/patientAddressFields');
 const { guardFamilyMemberCreation } = require('../../services/familyMemberDuplicateService');
 const { attachTimingNotices } = require('../../services/slotTimingNoticeService');
@@ -4236,6 +4243,82 @@ const transferAppointmentByReceptionist = asyncHandler(async (req, res) => {
     });
 });
 
+const deactivateReceptionistPatient = asyncHandler(async (req, res) => {
+    const result = await softDeletePatient({
+        patientId: req.params.patient_id,
+        actor: req.user,
+        actorIp: getClientIp(req),
+        actorUserAgent: req.headers['user-agent'] || null,
+    });
+
+    return res.status(200).json({
+        success: true,
+        message: 'Patient deactivated successfully',
+        data: result,
+    });
+});
+
+const deactivateReceptionistPatientFamilyMember = asyncHandler(async (req, res) => {
+    const result = await softDeleteFamilyMember({
+        patientId: req.params.patient_id,
+        familyMemberId: req.params.family_member_id,
+        actor: req.user,
+        actorIp: getClientIp(req),
+        actorUserAgent: req.headers['user-agent'] || null,
+    });
+
+    return res.status(200).json({
+        success: true,
+        message: 'Family member deactivated successfully',
+        data: result,
+    });
+});
+
+const listRecentlyDeletedReceptionistPatients = asyncHandler(async (req, res) => {
+    const items = await listRecentlyDeletedRecords({
+        search: req.query?.search || '',
+    });
+
+    return res.status(200).json({
+        success: true,
+        data: items,
+        meta: {
+            total: items.length,
+        },
+    });
+});
+
+const restoreReceptionistPatient = asyncHandler(async (req, res) => {
+    const result = await restorePatient({
+        patientId: req.params.patient_id,
+        actor: req.user,
+        actorIp: getClientIp(req),
+        actorUserAgent: req.headers['user-agent'] || null,
+    });
+
+    return res.status(200).json({
+        success: true,
+        message: 'Patient restored successfully',
+        data: result,
+    });
+});
+
+const restoreReceptionistPatientFamilyMember = asyncHandler(async (req, res) => {
+    const result = await restoreFamilyMember({
+        patientId: req.params.patient_id,
+        familyMemberId: req.params.family_member_id,
+        actor: req.user,
+        actorIp: getClientIp(req),
+        actorUserAgent: req.headers['user-agent'] || null,
+    });
+
+    return res.status(200).json({
+        success: true,
+        message: 'Family member restored successfully',
+        data: result,
+    });
+});
+
 module.exports = {
     createAppointmentByReceptionist,
     listReceptionistAppointments,
@@ -4259,4 +4342,9 @@ module.exports = {
     updateBranchExtensionTokenLayout,
     bulkRejectReceptionistAppointments,
     transferAppointmentByReceptionist,
+    deactivateReceptionistPatient,
+    deactivateReceptionistPatientFamilyMember,
+    listRecentlyDeletedReceptionistPatients,
+    restoreReceptionistPatient,
+    restoreReceptionistPatientFamilyMember,
 };

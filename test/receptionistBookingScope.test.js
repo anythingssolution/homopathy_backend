@@ -7,11 +7,12 @@ const path = require('node:path');
 function routeGuards(method, route) {
     const layers = [];
     const router = { use: (...handlers) => layers.push({ handlers }) };
-    for (const verb of ['get', 'post', 'put', 'patch']) {
+    for (const verb of ['get', 'post', 'put', 'patch', 'delete']) {
         router[verb] = (url, ...handlers) => layers.push({ verb, url, handlers });
     }
     const middleware = {
         authenticate: 'authentication',
+        authorizeRoles: (...roles) => `roles:${roles.join(',')}`,
         authorizeRolesOrModuleAccess: () => 'reception-access',
         enforceSelectedBranchScope: 'selected-branch',
         authorizeAppointmentBranchScope: 'appointment-branch',

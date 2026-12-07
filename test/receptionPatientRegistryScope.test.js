@@ -21,6 +21,7 @@ function loadRouter() {
             if (name === 'express') return express;
             if (name.includes('authMiddleware')) return {
                 authenticate: (req, _res, next) => req.user ? next() : next(Object.assign(new Error('Unauthenticated'), { statusCode: 401 })),
+                authorizeRoles: (...roles) => (req, _res, next) => roles.includes(req.user.role) ? next() : next(Object.assign(new Error('Forbidden'), { statusCode: 403 })),
                 authorizeRolesOrModuleAccess: () => (req, _res, next) => req.user.role === 'REC' ? next() : next(Object.assign(new Error('Forbidden'), { statusCode: 403 })),
                 enforceSelectedBranchScope,
                 authorizeAppointmentBranchScope: (_req, _res, next) => next(),

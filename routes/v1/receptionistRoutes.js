@@ -12,6 +12,11 @@ const {
     resetReceptionistPatientPassword,
     listReceptionistPatientUpdateHistory,
     createReceptionistPatientFamilyMember,
+    deactivateReceptionistPatient,
+    deactivateReceptionistPatientFamilyMember,
+    listRecentlyDeletedReceptionistPatients,
+    restoreReceptionistPatient,
+    restoreReceptionistPatientFamilyMember,
     saveReceptionistAppointmentVitals,
     markAppointmentNotAvailable,
     rescheduleAppointmentByReceptionist,
@@ -39,6 +44,7 @@ const {
 } = require('../../controllers/v1/doctorSessionController');
 const {
     authenticate,
+    authorizeRoles,
     authorizeRolesOrModuleAccess,
     enforceSelectedBranchScope,
     authorizeAppointmentBranchScope,
@@ -65,6 +71,11 @@ router.patch('/patients/:patient_id', updateReceptionistPatient);
 router.post('/patients/:patient_id/reset-password', resetReceptionistPatientPassword);
 router.get('/patients/:patient_id/update-history', listReceptionistPatientUpdateHistory);
 router.post('/patients/:patient_id/family-members', createReceptionistPatientFamilyMember);
+router.get('/patients/recently-deleted', authorizeRoles('doctor'), listRecentlyDeletedReceptionistPatients);
+router.delete('/patients/:patient_id', authorizeRoles('doctor'), deactivateReceptionistPatient);
+router.post('/patients/:patient_id/restore', authorizeRoles('doctor'), restoreReceptionistPatient);
+router.delete('/patients/:patient_id/family-members/:family_member_id', authorizeRoles('doctor'), deactivateReceptionistPatientFamilyMember);
+router.post('/patients/:patient_id/family-members/:family_member_id/restore', authorizeRoles('doctor'), restoreReceptionistPatientFamilyMember);
 
 router.use(enforceSelectedBranchScope);
 router.get('/check-in-discovery/pending', discoverySource.pendingCheckInSource);
