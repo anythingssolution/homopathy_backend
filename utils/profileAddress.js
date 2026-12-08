@@ -1,10 +1,10 @@
 const AppError = require('./AppError');
-const { normalizeOptionalAddressFields } = require('./patientAddressFields');
-const FIELDS = ['area_name', 'city', 'pincode', 'ward_no', 'vidhan_sabha', 'state_name'];
+const { normalizeOptionalAddressFields, validatePostalCode } = require('./patientAddressFields');
+const FIELDS = ['area_name', 'city', 'pincode', 'ward_no', 'vidhan_sabha', 'state_name', 'country_name'];
 const text = value => value == null ? null : String(value).trim() || null;
 const legacyAreaValue = existing => {
     let area = text(existing.address) || '';
-    for (const part of [existing.state_name, existing.city, existing.pincode, existing.vidhan_sabha, existing.ward_no ? `Ward ${existing.ward_no}` : null]) {
+    for (const part of [existing.country_name, existing.state_name, existing.city, existing.pincode, existing.vidhan_sabha, existing.ward_no ? `Ward ${existing.ward_no}` : null]) {
         const suffix = text(part);
         if (!suffix) continue;
         if (area.toLowerCase() === suffix.toLowerCase()) area = '';
@@ -27,9 +27,9 @@ function buildProfileAddressUpdate(body, existing) {
     if (!city) throw new AppError('city is required', 400);
     if (city.length > 100) throw new AppError('city must be at most 100 characters', 400);
     if (area && area.length > 150) throw new AppError('area_name must be at most 150 characters', 400);
-    if (pincode && !/^\d{6}$/.test(pincode)) throw new AppError('pincode must contain exactly 6 digits', 400);
+    validatePostalCode(pincode, effective.country_name);
     const address = [area, effective.ward_no ? `Ward ${effective.ward_no}` : null,
-        effective.vidhan_sabha, pincode, city, effective.state_name].filter(Boolean).join(', ');
+        effective.vidhan_sabha, pincode, city, effective.state_name, effective.country_name].filter(Boolean).join(', ');
     return {area_name:area,city,pincode,...optionalFields,address};
 }
 module.exports = {buildProfileAddressUpdate};

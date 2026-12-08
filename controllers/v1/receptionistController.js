@@ -6,7 +6,7 @@ const {
     restorePatient,
     restoreFamilyMember,
 } = require('../../services/patientSoftDeleteService');
-const { normalizeOptionalAddressFields } = require('../../utils/patientAddressFields');
+const { normalizeOptionalAddressFields, validatePostalCode } = require('../../utils/patientAddressFields');
 const { guardFamilyMemberCreation } = require('../../services/familyMemberDuplicateService');
 const { attachTimingNotices } = require('../../services/slotTimingNoticeService');
 const { assertWeeklyBookingOpen } = require('../../services/bookingWeekdayService');
@@ -901,7 +901,7 @@ const listReceptionistPatients = asyncHandler(async (req, res) => {
             u.area_name,
             u.ward_no,
             u.vidhan_sabha,
-            u.state_name,
+            u.state_name, u.country_name,
             u.pincode,
             u.city,
             u.description,
@@ -1050,9 +1050,7 @@ const updateReceptionistPatient = asyncHandler(async (req, res) => {
         throw new AppError('area_name must be at most 150 characters', 400);
     }
 
-    if (pincode !== undefined && pincode !== null && !/^\d{6}$/.test(pincode)) {
-        throw new AppError('pincode must contain exactly 6 digits', 400);
-    }
+
 
     if (city !== undefined && (!city || city.length > 100)) {
         throw new AppError('city must be between 1 and 100 characters', 400);
@@ -1065,7 +1063,7 @@ const updateReceptionistPatient = asyncHandler(async (req, res) => {
     const result = await withTransaction(async (connection) => {
         const [patientRows] = await connection.execute(
             `SELECT id, uuid, full_name, mobile_no, gender, age, date_of_birth, address, area_name,
-                    ward_no, vidhan_sabha, state_name, pincode, city, role, is_active, updated_at
+                    ward_no, vidhan_sabha, state_name, country_name, pincode, city, role, is_active, updated_at
              FROM master_users
              WHERE id = ?
              LIMIT 1
@@ -1078,6 +1076,10 @@ const updateReceptionistPatient = asyncHandler(async (req, res) => {
         }
 
         const patient = patientRows[0];
+        if (pincode !== undefined || optionalAddressFields.country_name !== undefined) {
+            validatePostalCode(pincode === undefined ? patient.pincode : pincode,
+                optionalAddressFields.country_name === undefined ? patient.country_name : optionalAddressFields.country_name);
+        }
 
         if (String(patient.role || '').toUpperCase() !== PATIENT_ROLE) {
             throw new AppError('Selected record is not a patient account', 409);
@@ -1248,7 +1250,7 @@ const updateReceptionistPatient = asyncHandler(async (req, res) => {
 
             const updateParts = changedFields.map((field) => `${field} = ?`);
             const updateValues = changedFields.map((field) => newValues[field]);
-            if (changedFields.some((field) => ['area_name', 'pincode', 'city', 'ward_no', 'vidhan_sabha', 'state_name'].includes(field))) {
+            if (changedFields.some((field) => ['area_name', 'pincode', 'city', 'ward_no', 'vidhan_sabha', 'state_name', 'country_name'].includes(field))) {
                 const effective = { ...patient, ...newValues };
                 const address = [
                     effective.area_name,
@@ -1256,7 +1258,7 @@ const updateReceptionistPatient = asyncHandler(async (req, res) => {
                     effective.vidhan_sabha,
                     effective.pincode,
                     effective.city,
-                        effective.state_name,
+                        effective.state_name, effective.country_name,
                 ].filter(Boolean).join(', ') || null;
                 updateParts.push('address = ?');
                 updateValues.push(address);
@@ -1291,7 +1293,7 @@ const updateReceptionistPatient = asyncHandler(async (req, res) => {
         const [updatedRows] = await connection.execute(
             `SELECT id AS patient_id, uuid AS patient_uuid, full_name, age, date_of_birth,
                     gender, email, mobile_no,
-                    address, area_name, ward_no, vidhan_sabha, state_name, pincode, city, description, created_at, updated_at
+                    address, area_name, ward_no, vidhan_sabha, state_name, country_name, pincode, city, description, created_at, updated_at
              FROM master_users
              WHERE id = ?
              LIMIT 1`,

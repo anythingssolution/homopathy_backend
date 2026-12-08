@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const AppError = require('../utils/AppError');
-const { normalizeOptionalAddressFields } = require('../utils/patientAddressFields');
+const { normalizeOptionalAddressFields, validatePostalCode } = require('../utils/patientAddressFields');
 const age = require('../utils/age');
 
 function fixture(role, branchAllowed = true, { familyOwner = 7, familyActive = 1 } = {}) {
@@ -33,7 +33,7 @@ function fixture(role, branchAllowed = true, { familyOwner = 7, familyActive = 1
             columns.slice(0, -1).forEach((column, i) => { patient[column] = values[i]; });
             return [{ affectedRows: 1 }];
         }
-        if (/INSERT INTO master_(cities|areas|vidhan_sabhas)/.test(sql)) return [{ affectedRows: 1, insertId: 1 }];
+        if (/INSERT INTO master_(countries|states|cities|areas|vidhan_sabhas)/.test(sql)) return [{ affectedRows: 1, insertId: 1 }];
         if (sql.includes('INSERT INTO log_user_profile_updates')) { audits.push(values); return [{ insertId: 1 }]; }
         throw new Error(`Unexpected query: ${sql}`);
     }};
@@ -43,14 +43,14 @@ function fixture(role, branchAllowed = true, { familyOwner = 7, familyActive = 1
     if (role === 'doctor') {
         source = fs.readFileSync(require.resolve('../controllers/v1/doctor/patientUpdateController'), 'utf8');
         const module = { exports: {} };
-        vm.runInNewContext(source, { module, require: name => name.endsWith('/addressSuggestionService') ? require('../services/addressSuggestionService') : name === './shared' ? shared : name.endsWith('/age') ? age : { normalizeOptionalAddressFields } });
+        vm.runInNewContext(source, { module, require: name => name.endsWith('/addressSuggestionService') ? require('../services/addressSuggestionService') : name === './shared' ? shared : name.endsWith('/age') ? age : { normalizeOptionalAddressFields, validatePostalCode } });
         handler = module.exports.updateDoctorPatient;
     } else {
         source = fs.readFileSync(require.resolve('../controllers/v1/receptionistController'), 'utf8');
         const start = source.indexOf('const updateReceptionistPatient =');
         const end = source.indexOf('const listReceptionistPatientUpdateHistory =', start);
         handler = vm.runInNewContext(`${source.slice(start, end)}; updateReceptionistPatient`, { ...shared,
-            normalizeOptionalAddressFields, validateGender: () => true, validateMobile: () => true,
+            normalizeOptionalAddressFields, validatePostalCode, validateGender: () => true, validateMobile: () => true,
             getClientIp: () => '127.0.0.1', PATIENT_ROLE: 'PAT' });
     }
     return { audits, writes, patient: () => patient, call: async body => {
@@ -61,7 +61,7 @@ function fixture(role, branchAllowed = true, { familyOwner = 7, familyActive = 1
     }};
 }
 for (const role of ['doctor', 'reception']) {
-    test(`${role}: state saves, returns, audits, survives unrelated edits and clears`, async () => {
+    test(`${role}: state saves, returns, audits, survives unrelated edits and rejects clearing`, async () => {
         const f = fixture(role);
         const saved = await f.call({ state_name: ' Chhattisgarh ' });
         assert.equal(saved.data.patient.state_name, 'Chhattisgarh');
@@ -69,9 +69,10 @@ for (const role of ['doctor', 'reception']) {
         assert.ok(JSON.parse(f.audits.at(-1)[5]).includes('state_name'));
         await f.call({ full_name: 'Updated name' });
         assert.equal(f.patient().state_name, 'Chhattisgarh');
-        await f.call({ state_name: '' });
-        assert.equal(f.patient().state_name, null);
-        assert.equal(f.patient().address, 'Mowa, Ward 4, Raipur North, 492001, Raipur');
+        for (const field of ['state_name','city','area_name']) {
+            await assert.rejects(f.call({[field]:' '}), {statusCode:400});
+        }
+        assert.equal(f.patient().state_name,'Chhattisgarh');
         for (const state_name of [123, {}, 'x'.repeat(101)]) {
             const invalid = fixture(role);
             await assert.rejects(invalid.call({ state_name }), { statusCode: 400 });
@@ -125,5 +126,18 @@ for (const role of ['doctor','reception']) {
             await assert.rejects(invalid.call({family_member_id:8,full_name:'Forbidden'}),e=>[404,409].includes(e.statusCode));
             assert.equal(invalid.writes.length,0);
         }
+    });
+}
+
+for (const role of ['doctor','reception']) {
+    test(role + ' saves international address, validates with stored country and preserves it on partial edits', async () => {
+        const f = fixture(role);
+        await f.call({country_name:'United Kingdom',state_name:'England',city:'London',pincode:'SW1A 1AA'});
+        await f.call({pincode:'W1A 1AA'});
+        assert.equal(f.patient().country_name,'United Kingdom');
+        assert.equal(f.patient().pincode,'W1A 1AA');
+        await assert.rejects(f.call({country_name:'India'}),{statusCode:400});
+        await f.call({country_name:null});
+        assert.equal(f.patient().country_name,null);
     });
 }

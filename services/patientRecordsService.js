@@ -369,6 +369,7 @@ const listPatientRegistry = async ({ filters: rawFilters, actor }) => {
             p.ward_no,
             p.vidhan_sabha,
             p.state_name,
+            p.country_name,
             MAX(a.appointment_date) AS latest_visit_date,
             NULLIF(GREATEST(
                 COALESCE(MAX(a.appointment_date), '1000-01-01 00:00:00'),
@@ -446,6 +447,7 @@ const listPatientRegistry = async ({ filters: rawFilters, actor }) => {
             ward_no: row.ward_no,
             vidhan_sabha: row.vidhan_sabha,
             state_name: row.state_name,
+            country_name: row.country_name,
             latest_visit_date: row.latest_visit_date,
             latest_activity_date: row.latest_activity_date,
             summary: {
@@ -571,7 +573,7 @@ const getPatientRecordDetail = async ({ patientId, actor, filters = {} }) => {
                 email,
                 address,
                 ward_no,
-                vidhan_sabha, state_name
+                vidhan_sabha, state_name, country_name
          FROM master_users
          WHERE id = ?
            AND role = 'PAT'
@@ -657,6 +659,7 @@ const PATIENT_SELECT = `
     p.ward_no AS primary_patient_ward_no,
     p.vidhan_sabha AS primary_patient_vidhan_sabha,
     p.state_name AS primary_patient_state_name,
+    p.country_name AS primary_patient_country_name,
     COALESCE(fm.full_name, p.full_name) AS patient_full_name,
     COALESCE(fm.age, p.age) AS patient_age,
     COALESCE(fm.date_of_birth, p.date_of_birth) AS patient_date_of_birth,
@@ -729,6 +732,7 @@ const fetchAppointmentTimeline = async (filters) => {
             ward_no: row.primary_patient_ward_no || null,
             vidhan_sabha: row.primary_patient_vidhan_sabha || null,
             state_name: row.primary_patient_state_name || null,
+            country_name: row.primary_patient_country_name || null,
         },
     }));
 };
@@ -784,6 +788,7 @@ const buildVisitRecord = (row) => ({
         ward_no: row.primary_patient_ward_no || null,
         vidhan_sabha: row.primary_patient_vidhan_sabha || null,
         state_name: row.primary_patient_state_name || null,
+        country_name: row.primary_patient_country_name || null,
     },
 });
 
@@ -1145,6 +1150,7 @@ const listPatientPrescriptionTimeline = async ({ patientId, filters: rawFilters,
                 p.area_name AS patient_area_name,
                 p.city AS patient_city,
                 p.state_name AS patient_state_name,
+                p.country_name AS patient_country_name,
                 p.pincode AS patient_pincode,
                 b.branch_name, t.treatment_name, s.slot_name,
                 mb.id AS medication_bill_id,
@@ -1633,6 +1639,7 @@ const fetchDocumentTimeline = async (filters) => {
             p.ward_no AS primary_patient_ward_no,
             p.vidhan_sabha AS primary_patient_vidhan_sabha,
             p.state_name AS primary_patient_state_name,
+            p.country_name AS primary_patient_country_name,
             CASE WHEN doc.family_member_id IS NULL THEN 'SELF' ELSE 'FAMILY_MEMBER' END AS booked_for_type,
             CASE WHEN doc.family_member_id IS NULL THEN 0 ELSE 1 END AS is_family_member_booking,
             fm.relationship AS family_member_relationship,
@@ -1680,6 +1687,7 @@ const fetchDocumentTimeline = async (filters) => {
             ward_no: row.primary_patient_ward_no || null,
             vidhan_sabha: row.primary_patient_vidhan_sabha || null,
             state_name: row.primary_patient_state_name || null,
+            country_name: row.primary_patient_country_name || null,
         },
     }));
 };

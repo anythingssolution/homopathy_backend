@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const AppError = require('../utils/AppError');
-const { normalizeOptionalAddressFields } = require('../utils/patientAddressFields');
+const { normalizeOptionalAddressFields, validatePostalCode } = require('../utils/patientAddressFields');
 const { normalizeAgePayload } = require('../utils/age');
 
 // Exercise the production handlers with isolated persistence and no OTP/WhatsApp side effects.
@@ -30,7 +30,7 @@ for (const [file, name] of [['authController', 'registerUser'], ['staffPatientCo
         }};
         const globals = {
             rememberPatientAddress: async () => {},
-            asyncHandler: fn => fn, AppError, normalizeAgePayload, normalizeOptionalAddressFields,
+            asyncHandler: fn => fn, AppError, normalizeAgePayload, normalizeOptionalAddressFields, validatePostalCode,
             normalizeOptionalText: v => v == null ? null : String(v).trim() || null,
             validateEmail: () => true, validateGender: () => true, validateMobile: () => true,
             verifyRegistrationToken: () => ({ purpose: 'register_verified', mobile_no: '9999999999' }),
@@ -56,5 +56,16 @@ for (const [file, name] of [['authController', 'registerUser'], ['staffPatientCo
         assert.equal(patient.state_name, 'Chhattisgarh');
         assert.ok(patient.address.endsWith(', Raipur, Chhattisgarh'));
         assert.equal(response.data.state_name, 'Chhattisgarh');
+        for (const field of ['state_name', 'city', 'address']) {
+            const incomplete = {...body, [field]: ' '};
+            await assert.rejects(handler({body:incomplete,user:{id:2},headers:{}},res), {statusCode:400});
+            assert.equal(writes.length,1);
+        }
+        const international = {...body,country_name:'Canada',state_name:'Ontario',city:'London',pincode:'N6A 3K7'};
+        await handler({body:international,user:{id:2},headers:{}},res);
+        assert.equal(patient.pincode,'N6A 3K7');
+        assert.equal(response.data.country_name,'Canada');
+        assert.ok(patient.address.endsWith('London, Ontario, Canada'));
+        await assert.rejects(handler({body:{...international,country_name:'India'},user:{id:2},headers:{}},res),{statusCode:400});
     });
 }

@@ -1,5 +1,5 @@
 const { rememberPatientAddress } = require('../../../services/addressSuggestionService');
-const { normalizeOptionalAddressFields } = require('../../../utils/patientAddressFields');
+const { normalizeOptionalAddressFields, validatePostalCode } = require('../../../utils/patientAddressFields');
 const {
     query,
     withTransaction,
@@ -70,9 +70,7 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
         throw new AppError('area_name must be at most 150 characters', 400);
     }
 
-    if (pincode !== undefined && pincode !== null && !/^\d{6}$/.test(pincode)) {
-        throw new AppError('pincode must contain exactly 6 digits', 400);
-    }
+
 
     if (city !== undefined && (!city || city.length > 100)) {
         throw new AppError('city must be between 1 and 100 characters', 400);
@@ -85,7 +83,7 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
     const result = await withTransaction(async (connection) => {
         const [patientRows] = await connection.execute(
             `SELECT id, uuid, full_name, mobile_no, gender, age, date_of_birth, address, area_name, ward_no,
-                    vidhan_sabha, state_name, pincode, city, role, is_active, updated_at
+                    vidhan_sabha, state_name, country_name, pincode, city, role, is_active, updated_at
              FROM master_users
              WHERE id = ?
              LIMIT 1
@@ -98,6 +96,10 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
         }
 
         const patient = patientRows[0];
+        if (pincode !== undefined || optionalAddressFields.country_name !== undefined) {
+            validatePostalCode(pincode === undefined ? patient.pincode : pincode,
+                optionalAddressFields.country_name === undefined ? patient.country_name : optionalAddressFields.country_name);
+        }
 
         if (String(patient.role || '').toUpperCase() !== PATIENT_ROLE) {
             throw new AppError('Selected record is not a patient account', 409);
@@ -173,6 +175,7 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
             }
 
             const accountAddressValues = { area_name: areaName, pincode, city, ...optionalAddressFields };
+            let accountAddress = patient.address;
             const accountAddressChanges = {};
             for (const [field, value] of Object.entries(accountAddressValues)) {
                 if (value !== undefined && String(value ?? '') !== String(patient[field] ?? '')) {
@@ -191,8 +194,9 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
                     effective.vidhan_sabha,
                     effective.pincode,
                     effective.city,
-                    effective.state_name,
+                    effective.state_name, effective.country_name,
                 ].filter(Boolean).join(', ') || null;
+                accountAddress = address;
                 const accountFields = Object.keys(accountAddressChanges);
                 await connection.execute(
                     `UPDATE master_users
@@ -253,6 +257,7 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
                 patient: {
                     patient_id: patientId,
                     patient_uuid: patient.uuid,
+                    address: accountAddress,
                     full_name: fmNewValues.full_name ?? fm.full_name,
                     age: fmNewValues.age ?? fm.age,
                     date_of_birth: fmNewValues.date_of_birth ?? fm.date_of_birth,
@@ -260,6 +265,7 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
                     mobile_no: mobileNo ?? patient.mobile_no,
                     ward_no: optionalAddressFields.ward_no !== undefined ? optionalAddressFields.ward_no : patient.ward_no,
                     vidhan_sabha: optionalAddressFields.vidhan_sabha !== undefined ? optionalAddressFields.vidhan_sabha : patient.vidhan_sabha,
+                    country_name: optionalAddressFields.country_name === undefined ? patient.country_name : optionalAddressFields.country_name,
                     state_name: optionalAddressFields.state_name !== undefined ? optionalAddressFields.state_name : patient.state_name,
                     area_name: areaName !== undefined ? areaName : patient.area_name,
                     pincode: pincode !== undefined ? pincode : patient.pincode,
@@ -313,7 +319,7 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
 
             const updateParts = changedFields.map((field) => `${field} = ?`);
             const updateValues = changedFields.map((field) => newValues[field]);
-            if (changedFields.some((field) => ['area_name', 'pincode', 'city', 'ward_no', 'vidhan_sabha', 'state_name'].includes(field))) {
+            if (changedFields.some((field) => ['area_name', 'pincode', 'city', 'ward_no', 'vidhan_sabha', 'state_name', 'country_name'].includes(field))) {
                 const effective = { ...patient, ...newValues };
                 const address = [
                     effective.area_name,
@@ -321,7 +327,7 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
                     effective.vidhan_sabha,
                     effective.pincode,
                     effective.city,
-                        effective.state_name,
+                        effective.state_name, effective.country_name,
                 ].filter(Boolean).join(', ') || null;
                 updateParts.push('address = ?');
                 updateValues.push(address);
@@ -357,7 +363,7 @@ const updateDoctorPatient = asyncHandler(async (req, res) => {
             `SELECT id AS patient_id, uuid AS patient_uuid, full_name, age, date_of_birth,
                     ${buildAgeDisplaySql('date_of_birth', 'age')} AS age_display,
                     gender, email, mobile_no,
-                    address, area_name, ward_no, vidhan_sabha, state_name, pincode, city, description, created_at, updated_at
+                    address, area_name, ward_no, vidhan_sabha, state_name, country_name, pincode, city, description, created_at, updated_at
              FROM master_users
              WHERE id = ?
              LIMIT 1`,

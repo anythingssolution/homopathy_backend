@@ -2,14 +2,13 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {buildProfileAddressUpdate}=require('../utils/profileAddress');
 const existing={area_name:'Mowa',city:'Raipur',pincode:'492001',ward_no:'4',vidhan_sabha:'Raipur North',address:'Mowa, Ward 4, Raipur North, 492001, Raipur'};
-test('state trims, persists in full address, preserves on omission and clears explicitly', () => {
+test('state trims, persists in full address, preserves on omission and rejects clearing', () => {
     const updated = buildProfileAddressUpdate({ state_name: ' Chhattisgarh ' }, existing);
     assert.equal(updated.state_name, 'Chhattisgarh');
     assert.equal(updated.address, `${existing.address}, Chhattisgarh`);
     const saved = { ...existing, ...updated };
     assert.equal(buildProfileAddressUpdate({ city: 'Bhilai' }, saved).address, 'Mowa, Ward 4, Raipur North, 492001, Bhilai, Chhattisgarh');
-    assert.equal(buildProfileAddressUpdate({ state_name: '' }, saved).address, existing.address);
-    assert.equal(buildProfileAddressUpdate({ state_name: null }, saved).state_name, null);
+    for (const state_name of ['', null]) assert.throws(() => buildProfileAddressUpdate({ state_name }, saved), {statusCode:400});
     assert.equal(buildProfileAddressUpdate({ city: 'Raipur' }, { ...saved, area_name: null }).area_name, 'Mowa');
     for (const state_name of [123, {}, [], 'x'.repeat(101)]) {
         assert.throws(() => buildProfileAddressUpdate({ state_name }, existing), { statusCode: 400 });
@@ -18,8 +17,9 @@ test('state trims, persists in full address, preserves on omission and clears ex
 test('structured profile address updates derive full address and preserve ward / assembly',()=>{
     assert.deepEqual(buildProfileAddressUpdate({area_name:'  Shankar Nagar ',city:' Raipur ',pincode:'492007',address:'ignored'},existing),{area_name:'Shankar Nagar',city:'Raipur',pincode:'492007',address:'Shankar Nagar, Ward 4, Raipur North, 492007, Raipur'});
 });
-test('only city is mandatory; area and pincode can be explicitly cleared',()=>{
-    assert.deepEqual(buildProfileAddressUpdate({area_name:'',city:'Raipur',pincode:null},{}),{area_name:null,city:'Raipur',pincode:null,address:'Raipur'});
+test('required fields reject blank values; an optional PIN can be cleared',()=>{
+    for (const field of ['area_name','city','state_name']) assert.throws(() => buildProfileAddressUpdate({[field]:' '},existing),{statusCode:400});
+    assert.equal(buildProfileAddressUpdate({pincode:null},existing).pincode,null);
     for(const body of [{city:''},{city:'Raipur',pincode:'4920'},{city:'Raipur',pincode:'49200A'},{city:'x'.repeat(101)},{city:'Raipur',area_name:'x'.repeat(151)},{city:{name:'Raipur'}}]) assert.throws(()=>buildProfileAddressUpdate(body,{}),{statusCode:400});
 });
 test('partial updates retain existing structured details without duplicating the known legacy suffix',()=>{

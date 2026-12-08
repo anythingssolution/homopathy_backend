@@ -1,5 +1,5 @@
 const { rememberPatientAddress } = require('../../services/addressSuggestionService');
-const { normalizeOptionalAddressFields } = require('../../utils/patientAddressFields');
+const { normalizeOptionalAddressFields, validatePostalCode } = require('../../utils/patientAddressFields');
 const bcrypt = require('bcryptjs');
 const { randomUUID } = require('crypto');
 const { query, withTransaction } = require('../../config/db');
@@ -44,7 +44,7 @@ const normalizeCreatePayload = (body = {}) => {
     const addressRaw = body.address !== undefined && body.address !== null ? String(body.address).trim() : '';
     const wardNoRaw = body.ward_no !== undefined && body.ward_no !== null ? String(body.ward_no).trim() : '';
     const vidhanSabhaRaw = body.vidhan_sabha !== undefined && body.vidhan_sabha !== null ? String(body.vidhan_sabha).trim() : '';
-    const stateName = normalizeOptionalAddressFields(body).state_name;
+    const { state_name: stateName, country_name: countryName } = normalizeOptionalAddressFields(body);
     const pincodeRaw = body.pincode !== undefined && body.pincode !== null ? String(body.pincode).trim() : '';
     const cityRaw = body.city !== undefined && body.city !== null ? String(body.city).trim() : '';
     const descriptionRaw =
@@ -70,18 +70,8 @@ const normalizeCreatePayload = (body = {}) => {
         throw new AppError('email must be a valid email address', 400);
     }
 
-    if (pincodeRaw && !/^\d{6}$/.test(pincodeRaw)) {
-        throw new AppError('pincode must be a valid 6-digit number', 400);
-    }
 
-    const combinedAddress = [
-        addressRaw || null,
-        wardNoRaw ? `Ward ${wardNoRaw}` : null,
-        vidhanSabhaRaw || null,
-        pincodeRaw || null,
-        cityRaw || null,
-        stateName || null,
-    ].filter(Boolean).join(', ');
+
 
     return {
         full_name: fullName,
@@ -91,16 +81,27 @@ const normalizeCreatePayload = (body = {}) => {
         gender,
         mobile_no: mobileNo,
         email: emailRaw || null,
-        address: combinedAddress || null,
         area_name: addressRaw || null,
         ward_no: wardNoRaw || null,
         vidhan_sabha: vidhanSabhaRaw || null,
         state_name: stateName,
+        country_name: countryName,
         pincode: pincodeRaw || null,
         city: cityRaw || null,
         description: descriptionRaw || null,
     };
 };
+
+function completeAddress(payload, previous = {}) {
+    if (payload.state_name === undefined) payload.state_name = previous.state_name;
+    if (payload.country_name === undefined) payload.country_name = previous.country_name;
+    if (!payload.state_name) throw new AppError('State is required', 400);
+    if (!payload.city) throw new AppError('City is required', 400);
+    if (!payload.area_name) throw new AppError('Area is required', 400);
+    validatePostalCode(payload.pincode, payload.country_name);
+    payload.address = [payload.area_name, payload.ward_no ? `Ward ${payload.ward_no}` : null,
+        payload.vidhan_sabha, payload.pincode, payload.city, payload.state_name, payload.country_name].filter(Boolean).join(', ') || null;
+}
 
 const createRegisteredPatient = asyncHandler(async (req, res) => {
     const payload = normalizeCreatePayload(req.body);
@@ -118,7 +119,7 @@ const createRegisteredPatient = asyncHandler(async (req, res) => {
 
     const saved = await withTransaction(async (connection) => {
         const [matchedRows] = await connection.execute(
-            `SELECT id, role, uuid, is_active, state_name
+            `SELECT id, role, uuid, is_active, state_name, country_name
              FROM master_users
              WHERE mobile_no = ?
              LIMIT 1
@@ -142,10 +143,7 @@ const createRegisteredPatient = asyncHandler(async (req, res) => {
 
         if (matchedRows.length > 0) {
             const matched = matchedRows[0];
-            if (payload.state_name === undefined) {
-                payload.state_name = matched.state_name;
-                payload.address = [payload.address, matched.state_name].filter(Boolean).join(', ') || null;
-            }
+            completeAddress(payload, matched);
             if (String(matched.role || '').toUpperCase() !== PATIENT_ROLE) {
                 throw new AppError('Mobile number already belongs to a non-patient user', 409);
             }
@@ -157,6 +155,7 @@ const createRegisteredPatient = asyncHandler(async (req, res) => {
                      ward_no = ?,
                      vidhan_sabha = ?,
                      state_name = ?,
+                     country_name = ?,
                      pincode = ?,
                      city = ?,
                      address = ?,
@@ -169,6 +168,7 @@ const createRegisteredPatient = asyncHandler(async (req, res) => {
                     payload.ward_no,
                     payload.vidhan_sabha,
                     payload.state_name ?? null,
+                    payload.country_name ?? null,
                     payload.pincode,
                     payload.city,
                     payload.address,
@@ -184,14 +184,15 @@ const createRegisteredPatient = asyncHandler(async (req, res) => {
             });
             action = 'LINK_EXISTING';
         } else {
+            completeAddress(payload);
             const generatedPasswordHash = await bcrypt.hash(randomUUID(), 10);
 
             const [insertResult] = await connection.execute(
                 `INSERT INTO master_users
                  (uuid, full_name, age, date_of_birth, gender, email, address, area_name, ward_no,
-                  vidhan_sabha, state_name, pincode, city, description, mobile_no, password,
+                  vidhan_sabha, state_name, country_name, pincode, city, description, mobile_no, password,
                   role, is_active, created_by, updated_by, created_ip, updated_ip)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
                 [
                     payload.patient_uuid,
                     payload.full_name,
@@ -204,6 +205,7 @@ const createRegisteredPatient = asyncHandler(async (req, res) => {
                     payload.ward_no,
                     payload.vidhan_sabha,
                     payload.state_name ?? null,
+                    payload.country_name ?? null,
                     payload.pincode,
                     payload.city,
                     payload.description,
@@ -237,7 +239,7 @@ const createRegisteredPatient = asyncHandler(async (req, res) => {
                 u.area_name,
                 u.ward_no,
                 u.vidhan_sabha,
-                u.state_name,
+                u.state_name, u.country_name,
                 u.pincode,
                 u.city,
                 u.description,
@@ -284,7 +286,7 @@ const updateRegisteredPatient = asyncHandler(async (req, res) => {
 
     const saved = await withTransaction(async (connection) => {
         const [patientRows] = await connection.execute(
-            `SELECT id, uuid, state_name
+            `SELECT id, uuid, state_name, country_name
              FROM master_users
              WHERE id = ?
                AND role = ?
@@ -298,10 +300,7 @@ const updateRegisteredPatient = asyncHandler(async (req, res) => {
             throw new AppError('Patient not found', 404);
         }
 
-        if (payload.state_name === undefined) {
-            payload.state_name = patientRows[0].state_name;
-            payload.address = [payload.address, payload.state_name].filter(Boolean).join(', ') || null;
-        }
+        completeAddress(payload, patientRows[0]);
 
         if (!patientRows[0].uuid && payload.patient_uuid) {
             throw new AppError('Registration number will be assigned at first check-in', 400);
@@ -309,7 +308,7 @@ const updateRegisteredPatient = asyncHandler(async (req, res) => {
         payload.patient_uuid = payload.patient_uuid || patientRows[0].uuid || null;
 
         const [mobileRows] = await connection.execute(
-            `SELECT id, role, uuid, is_active, state_name
+            `SELECT id, role, uuid, is_active, state_name, country_name
              FROM master_users
              WHERE mobile_no = ?
                AND id <> ?
@@ -337,6 +336,7 @@ const updateRegisteredPatient = asyncHandler(async (req, res) => {
                  ward_no = ?,
                  vidhan_sabha = ?,
                  state_name = ?,
+                 country_name = ?,
                  pincode = ?,
                  city = ?,
                  description = ?,
@@ -356,6 +356,7 @@ const updateRegisteredPatient = asyncHandler(async (req, res) => {
                 payload.ward_no,
                 payload.vidhan_sabha,
                 payload.state_name ?? null,
+                payload.country_name ?? null,
                 payload.pincode,
                 payload.city,
                 payload.description,
@@ -387,7 +388,7 @@ const updateRegisteredPatient = asyncHandler(async (req, res) => {
                 u.area_name,
                 u.ward_no,
                 u.vidhan_sabha,
-                u.state_name,
+                u.state_name, u.country_name,
                 u.pincode,
                 u.city,
                 u.description,
@@ -456,7 +457,7 @@ const listRegisteredPatients = asyncHandler(async (req, res) => {
                 u.area_name,
                 u.ward_no,
                 u.vidhan_sabha,
-                u.state_name,
+                u.state_name, u.country_name,
                 u.pincode,
                 u.city,
                 u.description,

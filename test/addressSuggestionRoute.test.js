@@ -6,13 +6,24 @@ const calls=[];db.query=async(sql,params)=>{calls.push({sql,params});return [{di
 const express=require('express');
 test('suggestion HTTP route validates field, scopes search, escapes wildcards and returns only labels',async()=>{
  const app=express();app.use('/suggestions',require('../routes/v1/addressSuggestionRoutes'));app.use((e,req,res,next)=>res.status(e.statusCode||500).json({success:false}));
- const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.on('listening',resolve));
- const base=`http://127.0.0.1:${server.address().port}/suggestions`;
- try{
-  const empty=await fetch(base+'?field=city&q=');assert.deepEqual((await empty.json()).data,[]);assert.equal(calls.length,0);
-  const invalid=await fetch(base+'?field=mobile_no&q=9');assert.equal(invalid.status,400);assert.equal(calls.length,0);
-  const match=await fetch(base+'?field=area_name&state=CG&city=Raipur&q=mo%25_');assert.deepEqual(await match.json(),{success:true,data:['Raipur']});
-  assert.deepEqual(calls[0].params,['mo!%!_%','cg','raipur']);
+ const server=require('node:http').createServer(app);
+ // Exchange real HTTP messages through a socket pair, without opening a TCP listener.
+ async function request(path) {
+  const [client, socket]=require('node:stream').duplexPair();
+  Object.defineProperty(socket,'remoteAddress',{value:'127.0.0.1'});
+  server.emit('connection',socket);
+  client.write(`GET /suggestions${path} HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n`);
+  const chunks=[];
+  for await (const chunk of client) chunks.push(chunk);
+  const [headers,body]=Buffer.concat(chunks).toString().split('\r\n\r\n');
+  return {status:Number(headers.split(' ')[1]),json:()=>JSON.parse(body)};
+ }
+  const empty=await request('?field=city&q=');assert.deepEqual((await empty.json()).data,[]);assert.equal(calls.length,0);
+  const invalid=await request('?field=mobile_no&q=9');assert.equal(invalid.status,400);assert.equal(calls.length,0);
+  const match=await request('?field=area_name&state=CG&city=Raipur&q=mo%25_');assert.deepEqual(await match.json(),{success:true,data:['Raipur']});
+  assert.deepEqual(calls[0].params,['mo!%!_%','india','cg','raipur']);
   assert.match(calls[0].sql,/GROUP BY m.normalized_name/);assert.match(calls[0].sql,/LIMIT 8/);
- }finally{await new Promise(resolve=>server.close(resolve));}
+  const canada=await request('?field=state_name&country=Canada&q=on');
+  assert.equal(canada.status,200);
+  assert.deepEqual(calls.at(-1).params,['on%','canada']);
 });

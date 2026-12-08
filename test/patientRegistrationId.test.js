@@ -27,7 +27,7 @@ db.query = async (sql, params = []) => {
 };
 const controller = require('../controllers/v1/patientRegistrationController');
 const invoke = (fn, req) => new Promise((resolve,reject)=>fn(req,{status(){return this;},json:resolve},reject));
-const req = () => ({body:{patient_uuid:'115', full_name:'Patient Name', age:25, gender:'female', mobile_no:'9999999999'},user:{id:2,role:'REC'},headers:{},params:{patient_id:'7'}});
+const req = () => ({body:{state_name:'Chhattisgarh',city:'Raipur',address:'Mowa',patient_uuid:'115', full_name:'Patient Name', age:25, gender:'female', mobile_no:'9999999999'},user:{id:2,role:'REC'},headers:{},params:{patient_id:'7'}});
 
 test('registration create, edit and contact linking save state and preserve omitted stored state', async () => {
     calls = []; existing = null;
@@ -40,17 +40,20 @@ test('registration create, edit and contact linking save state and preserve omit
 
     for (const handler of [controller.updateRegisteredPatient, controller.createRegisteredPatient]) {
         calls = []; existing = { id: 7, uuid: 'DTH_115', role: 'PAT', is_active: 1, state_name: 'Chhattisgarh' };
-        await invoke(handler, req());
+        const edit = req();
+        delete edit.body.state_name;
+        await invoke(handler, edit);
         let update = calls.find(c => c.sql.includes('UPDATE master_users'));
         let fields = [...update.sql.matchAll(/([a-z_]+)\s*=\s*\?/g)].map(m => m[1]);
         assert.equal(update.params[fields.indexOf('state_name')], 'Chhattisgarh');
         assert.ok(update.params[fields.indexOf('address')].endsWith('Chhattisgarh'));
         calls = [];
-        const clear = req(); clear.body.state_name = '';
-        await invoke(handler, clear);
-        update = calls.find(c => c.sql.includes('UPDATE master_users'));
-        fields = [...update.sql.matchAll(/([a-z_]+)\s*=\s*\?/g)].map(m => m[1]);
-        assert.equal(update.params[fields.indexOf('state_name')], null);
+        for (const field of ['state_name', 'city', 'address']) {
+            const clear = req();
+            clear.body[field] = ' ';
+            await assert.rejects(invoke(handler, clear), {statusCode:400});
+            assert.ok(!calls.some(c => c.sql.includes('UPDATE master_users')));
+        }
     }
 });
 

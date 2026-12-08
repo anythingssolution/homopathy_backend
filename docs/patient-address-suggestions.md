@@ -1,4 +1,14 @@
-# Patient address suggestions — 3 December 2026
+# Patient address suggestions
+
+## Country and state update — 8 December 2026
+
+Deploy `sql/2026-12-08_patient_address_country_manual.sql` after the 3 December masters and before the API/frontend. The script seeds countries and Indian states/UTs, widens the existing PIN field to 20 characters and adds a nullable country to patient accounts. Previous patient country values stay unknown. Existing city and constituency master entries from the Indian state picker remain available under India.
+
+All seven patient address forms use the same field order: Country, State / Province, City, Area / Mohalla / Colony, PIN / Postal code, Ward No., Vidhan Sabha. State, City and Area are required. Each remaining field is labelled optional.
+
+New-address forms preselect India. Existing accounts display their saved country or a blank value. Country and state accept typed names. A successful save remembers a state only when a country is supplied. City, area and constituency suggestions use the selected country. Clearing Country allows an international postal code without assigning the patient to India. The location report groups by country and distinguishes identically named locations across countries. Family records inherit the account address.
+
+## Original masters — 3 December 2026
 
 City, Area/Mohalla/Colony and Vidhan Sabha use the same reusable input wrapper.
 Original input classes, labels, validation, required flags and save handlers are
