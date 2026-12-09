@@ -32,6 +32,12 @@ const getDoctorDashboard = asyncHandler(async (req, res) => {
     }
 
     const requestedSlotId = req.query.slot_id !== undefined && req.query.slot_id !== '' ? toPositiveInt(req.query.slot_id) : null;
+    const sessionScope = req.query.session_scope !== undefined && req.query.session_scope !== ''
+        ? String(req.query.session_scope).trim().toLowerCase()
+        : null;
+    if (sessionScope && !['current', 'all', 'slot'].includes(sessionScope)) {
+        throw new AppError('session_scope must be current, all or slot', 400);
+    }
     const summaryOnly = String(req.query.summary_only || '').trim().toLowerCase() === 'true';
     const params = [];
     let branchWhere = '';
@@ -45,7 +51,7 @@ const getDoctorDashboard = asyncHandler(async (req, res) => {
     const summaryQuery = `
         SELECT
             COUNT(*) AS total_appointments,
-            SUM(CASE WHEN a.appointment_date = ? THEN 1 ELSE 0 END) AS today_appointments,
+            SUM(CASE WHEN a.appointment_date = ? AND a.status <> 'Cancelled' THEN 1 ELSE 0 END) AS today_appointments,
             SUM(CASE WHEN a.appointment_date = ? AND a.status = 'Pending' THEN 1 ELSE 0 END) AS today_pending,
             SUM(CASE WHEN a.appointment_date = ? AND a.status = 'Completed' THEN 1 ELSE 0 END) AS today_completed,
             SUM(CASE WHEN a.status = 'Cancelled' THEN 1 ELSE 0 END) AS cancelled_appointments,
@@ -58,7 +64,7 @@ const getDoctorDashboard = asyncHandler(async (req, res) => {
         SELECT 
             s.id AS slot_id,
             s.slot_name,
-            COUNT(*) AS slot_total,
+            SUM(CASE WHEN a.status <> 'Cancelled' THEN 1 ELSE 0 END) AS slot_total,
             SUM(CASE WHEN a.status = 'Pending' THEN 1 ELSE 0 END) AS slot_pending,
             SUM(CASE WHEN a.status = 'Completed' THEN 1 ELSE 0 END) AS slot_completed
          FROM tbl_appointments a
@@ -68,6 +74,17 @@ const getDoctorDashboard = asyncHandler(async (req, res) => {
          ORDER BY s.start_time ASC`;
 
     const resolveActiveSlotSummary = async (baseSummary, slotRows) => {
+        if (sessionScope === 'all') {
+            return {
+                ...(baseSummary || {}),
+                slot_id: null,
+                slot_name: null,
+                today_appointments: Number(baseSummary?.today_appointments || 0),
+                today_pending: Number(baseSummary?.today_pending || 0),
+                today_completed: Number(baseSummary?.today_completed || 0),
+            };
+        }
+
         let activeSlot = null;
         if (requestedSlotId) {
             activeSlot = slotRows.find((s) => Number(s.slot_id) === requestedSlotId) || null;
@@ -114,7 +131,8 @@ const getDoctorDashboard = asyncHandler(async (req, res) => {
                 filters: {
                     date: today,
                     branch_id: branchId,
-                    slot_id: requestedSlotId,
+                    slot_id: sessionScope === 'all' ? null : requestedSlotId,
+                    session_scope: sessionScope,
                     summary_only: true,
                 },
             },
