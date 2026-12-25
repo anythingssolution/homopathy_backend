@@ -1,4 +1,6 @@
 const { query } = require('../../../config/db');
+const { EMPTY_EXTENDED_HISTORY_SNAPSHOT } = require('../../../utils/lifestyleHistory');
+const { removeConsultationDrafts, isMissingTable, subjectContext } = require('../../../services/consultationDraftService');
 const {
     withTransaction,
     AppError,
@@ -249,6 +251,16 @@ const createConsultation = asyncHandler(async (req, res) => {
         if (appointment.consultation_payment_status !== 'PAID') {
             throw new AppError('Consultation can only be created after consultation payment is collected', 409);
         }
+        // A synced, still-open form may outlive an appointment transfer or a completion
+        // on another device. Validate its identity, never its draft revision or contents.
+        if (req.body?.consultation_draft_context) {
+            const [transferRows] = await connection.execute(
+                `SELECT COALESCE(MAX(id), 0) AS transfer_version FROM tbl_appointment_queue_events
+                 WHERE appointment_id = ? AND event_type = 'PATIENT_TRANSFERRED'`, [appointmentId]);
+            if (appointment.status === 'Completed' || subjectContext({ ...appointment, transfer_version: transferRows[0]?.transfer_version }) !== req.body.consultation_draft_context) {
+                throw new AppError('Appointment changed. Reopen the consultation before saving.', 409);
+            }
+        }
         const isLiveQueueCompletion = (
             appointment.queue_status === QUEUE_STATUS.IN_PROGRESS
             || (
@@ -451,9 +463,13 @@ const createConsultation = asyncHandler(async (req, res) => {
         }
 
         if (lifestyleHistory !== undefined) {
+            const savedHistory = lifestyleHistory ? JSON.stringify(lifestyleHistory)
+                : req.body?.extended_history_recorded === true ? EMPTY_EXTENDED_HISTORY_SNAPSHOT : null;
+            // Keep an explicit empty snapshot so cleared history cannot reappear from an older visit.
             await connection.execute(
-                'UPDATE tbl_consultations SET lifestyle_history = ? WHERE id = ?',
-                [lifestyleHistory ? JSON.stringify(lifestyleHistory) : null, createdConsultationId]
+                `UPDATE tbl_consultations SET lifestyle_history = COALESCE(?,
+                    CASE WHEN lifestyle_history = ? THEN lifestyle_history ELSE NULL END) WHERE id = ?`,
+                [savedHistory, EMPTY_EXTENDED_HISTORY_SNAPSHOT, createdConsultationId]
             );
         }
 
@@ -580,6 +596,11 @@ const createConsultation = asyncHandler(async (req, res) => {
         });
     });
 
+    // Once the appointment is completed, late draft writes are rejected by its status.
+    // Cleanup is best-effort and never changes the successful clinical transaction.
+    void removeConsultationDrafts(appointmentId).catch(error => {
+        if (!isMissingTable(error)) console.warn('Completed consultation draft cleanup failed:', error.code || error.name);
+    });
     const consultation = await getConsultationAggregateByAppointmentId(appointmentId);
     const appointment = await getDoctorAppointmentById(appointmentId, req.selectedBranchId || null);
 

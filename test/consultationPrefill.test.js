@@ -17,6 +17,7 @@ function load(relative, dependencies) {
 }
 const service = () => load('services/consultationPrefillService.js', {
   '../config/db': { query: () => { throw new Error('Unexpected database access'); } }, '../utils/AppError': AppError,
+  '../utils/lifestyleHistory': require('../utils/lifestyleHistory'),
 });
 test('doctor preference is private, persistent, strictly boolean and OFF by default', async () => {
   const { getConsultationPreferences, saveConsultationPreferences } = service();
@@ -50,6 +51,30 @@ test('history lookup crosses branches/doctors/types but matches exact patient/fa
     });
     assert.equal(result.consultation_id, 3);
   }
+});
+test('extended history reads one completed snapshot for the exact patient/member and accepts legacy answers', async () => {
+  const { findLastRecordedExtendedHistory } = service();
+  const appointment = { fk_patient_id: 12, fk_patient_family_member_id: 723, appointment_id: 200, appointment_date: '2026-11-16' };
+  const result = await findLastRecordedExtendedHistory(appointment, async (sql, params) => {
+    assert.deepEqual(Array.from(params), [12, 723, 200, '2026-11-16', null]);
+    assert.match(sql, /fk_patient_family_member_id <=> \?/);
+    assert.match(sql, /a.status = 'Completed'/);
+    assert.match(sql, /JSON_VALID\(c.lifestyle_history\) = 1/);
+    assert.match(sql, /NULLIF\(TRIM\(c.allergies_history\), ''\) IS NOT NULL/);
+    assert.match(sql, /ORDER BY a.appointment_date DESC, consulted_at DESC, c.id DESC LIMIT 1/);
+    return [{ family_history: 'Existing family notes', allergies_history: null, lifestyle_history: '{"sleep_disturbed":"YES","appetite_disturbed":"NO"}' }];
+  });
+  assert.equal(result.family_history, 'Existing family notes');
+  assert.equal(result.allergies_history, null);
+  assert.equal(result.lifestyle_history.sleep_disturbed, 'YES');
+  assert.equal(result.lifestyle_history.appetite_disturbed, 'NO');
+  assert.equal('history_present_illness' in result, false);
+  assert.equal('medications' in result, false);
+  const cleared = await findLastRecordedExtendedHistory(appointment, async () => [{ lifestyle_history: require('../utils/lifestyleHistory').EMPTY_EXTENDED_HISTORY_SNAPSHOT }]);
+  assert.ok(cleared);
+  assert.equal(cleared.lifestyle_history, null);
+  assert.equal(cleared.allergies_history, null);
+  assert.equal(await findLastRecordedExtendedHistory(appointment, async () => []), null);
 });
 function controller(overrides = {}) {
   return load('controllers/v1/doctor/consultationPrefillController.js', {

@@ -92,6 +92,7 @@ const {
 
 const router = express.Router();
 const { getDoctorConsultationPreferences, updateDoctorConsultationPreferences, getLastVisitPrefill } = require('../../controllers/v1/doctor/consultationPrefillController');
+const { putConsultationDraft } = require('../../controllers/v1/doctor/consultationDraftController');
 
 const { getBookingWeekdays, saveBookingWeekdays } = require('../../controllers/v1/bookingWeekdayController');
 router.use(authenticate, authorizeRoles('doctor'));
@@ -169,6 +170,7 @@ router.post('/leaves', saveDoctorLeave);
 router.delete('/leaves/:leave_id', removeDoctorLeave);
 router.patch('/patients/:patient_id', updateDoctorPatient);
 router.post('/consultations', createConsultation);
+router.put('/consultations/:appointment_id/draft', authorizeAppointmentBranchScope, putConsultationDraft);
 router.get('/consultations/:appointment_id/repeat-draft', authorizeAppointmentBranchScope, getRepeatTreatmentDraft);
 router.get('/consultations/:appointment_id/last-visit-prefill', authorizeAppointmentBranchScope, getLastVisitPrefill);
 router.get('/consultations/:appointment_id/repeat-options', authorizeAppointmentBranchScope, getRepeatTreatmentOptions);

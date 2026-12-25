@@ -17,12 +17,13 @@ const { startPendingFollowUpNotifier } = require('./services/followupService');
 const { startLiveQueueDueJobWorker } = require('./services/liveQueueAutomationService');
 const { startWhatsAppScheduler } = require('./services/whatsappAutomationService');
 const { startRecurringScheduleMaterializer } = require('./services/recurringScheduleService');
+const { startConsultationDraftCleanup } = require('./services/consultationDraftService');
 const { loadBranchLayoutsIntoCache } = require('./utils/appointmentTokens');
 const {
     notFound,
     globalErrorHandler,
 } = require('./middleware/errorMiddleware');
-const { globalRateLimiter } = require('./middleware/rateLimitMiddleware');
+const { globalRateLimiter, consultationDraftRateLimiter } = require('./middleware/rateLimitMiddleware');
 
 const app = express();
 // Trust only the first reverse-proxy hop. Boolean `true` is too permissive
@@ -334,10 +335,10 @@ app.get('/api/v1/health', (_req, res) => {
 });
 
 app.use('/sql-panel', sqlPanelRoutes);
-app.use('/api/v1', globalRateLimiter, v1Routes);
+app.use('/api/v1', consultationDraftRateLimiter, globalRateLimiter, v1Routes);
 
 // Backward-compatible base URL; points to current v1 implementation.
-app.use('/api', globalRateLimiter, v1Routes);
+app.use('/api', consultationDraftRateLimiter, globalRateLimiter, v1Routes);
 
 app.use(notFound);
 app.use(globalErrorHandler);
@@ -350,6 +351,7 @@ const startServer = async () => {
         startLiveQueueDueJobWorker();
         startWhatsAppScheduler();
         startRecurringScheduleMaterializer();
+        startConsultationDraftCleanup();
         if (env.nodeEnv === 'production' && env.otp.useDefaultInProduction) {
             console.warn('[startup] WARNING: Production default OTP mode is enabled');
         }

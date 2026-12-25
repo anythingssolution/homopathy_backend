@@ -27,6 +27,8 @@ const {
 const { resolveDoctorVisibleSlotId } = require('../../../services/doctorSessionService');
 const { getConsultationEditAccess } = require('./consultationController');
 const { sortCompletedAppointmentsRecentFirst } = require('../../../utils/doctorAppointmentOrder');
+const { getConsultationDraft, isMissingTable } = require('../../../services/consultationDraftService');
+const { findLastRecordedExtendedHistory } = require('../../../services/consultationPrefillService');
 
 const normalizeQueueDateKey = (value) => {
     if (!value) {
@@ -606,6 +608,34 @@ const getAppointmentDetailForDoctor = asyncHandler(async (req, res) => {
         await getAppointmentChain(appointmentId)
     );
 
+    let draftSync;
+    if (req.query.include_consultation_draft === 'true') {
+        res.set('Cache-Control', 'no-store');
+        try {
+            draftSync = ['Completed', 'Cancelled'].includes(appointment.status)
+                ? { available: true, eligible: false }
+                : await getConsultationDraft({ appointmentId, doctorId: req.user.id, branchId: req.selectedBranchId });
+        } catch (error) {
+            // Appointment details and local drafting still work during a draft-store outage.
+            if (!isMissingTable(error)) console.warn('Consultation draft read failed:', error.code || error.name);
+            draftSync = { available: false };
+        }
+    }
+
+    let extendedHistory;
+    if (req.query.include_extended_history === 'true') {
+        res.set('Cache-Control', 'no-store');
+        extendedHistory = null;
+        if (Number(appointment.is_active) === 1 && !['Completed', 'Cancelled'].includes(appointment.status)) {
+            try {
+                extendedHistory = await findLastRecordedExtendedHistory(appointment);
+            } catch (error) {
+                // A historical lookup failure must not block the current consultation.
+                console.warn('Extended history lookup failed:', error.code || error.name);
+            }
+        }
+    }
+
     return res.status(200).json({
         success: true,
         message: 'Appointment detail fetched successfully',
@@ -613,6 +643,8 @@ const getAppointmentDetailForDoctor = asyncHandler(async (req, res) => {
             ...appointment,
             consultation,
             follow_up_chain: followUpChain,
+            ...(draftSync ? { draft_sync: draftSync } : {}),
+            ...(extendedHistory !== undefined ? { extended_history_prefill: extendedHistory } : {}),
         },
     });
 });

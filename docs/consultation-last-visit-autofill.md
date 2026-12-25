@@ -2,6 +2,12 @@
 
 Current implementation: 17 November 2026. This is independent of the manual Repeat Previous Treatment picker.
 
+## Extended History carry-forward
+
+The Consult Form requests reusable Extended History with its existing appointment-detail request. Every new consultation can start with the last recorded snapshot for the exact patient or family member across branches, including when full last-visit auto-fill is OFF. It carries Basic & Lifestyle, occupation, past illness, allergies, gynecological, family, and personal or social history. Current illness, examinations, investigations, and prescription fields follow their existing workflows. Current booking entries and saved drafts take precedence, and edits made while loading are protected.
+
+Completing the consultation records the updated answers for future visits. Older visits with no recorded Extended History are skipped. An intentionally cleared history is saved as an empty snapshot in the existing lifestyle history field, so an older answer cannot reappear. Legacy Yes/No answers are accepted by the API and shown using the updated form options. No new database migration is required.
+
 ## Doctor workflow
 
 Doctor Dashboard has an **Auto-fill last visit** switch above the appointment filters. Each doctor's setting is stored on their own `master_users` row and applies across their working branches. The initial value is OFF. Turning it ON affects newly opened editable consultations; turning it OFF does not erase an existing consultation draft.

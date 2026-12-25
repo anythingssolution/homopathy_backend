@@ -30,26 +30,27 @@ const writeErrorLog = async ({ req, err, statusCode }) => {
 
         const date = new Date().toISOString().split('T')[0];
         const filePath = path.join(LOG_DIR, `error-${date}.log`);
+        const isDraftWrite = req.method === 'PUT' && /\/doctors\/consultations\/[^/?]+\/draft(?:\/|\?|$)/i.test(req.originalUrl || '');
 
         const payload = {
             timestamp: new Date().toISOString(),
             statusCode,
-            message: err.message,
+            message: isDraftWrite ? 'Consultation draft request failed' : err.message,
             errorName: err.name,
             errorCode: err.code || null,
             errorErrno: err.errno || null,
             errorSqlState: err.sqlState || null,
-            errorSqlMessage: err.sqlMessage || null,
-            errorSql: err.sql || null,
+            errorSqlMessage: isDraftWrite ? null : err.sqlMessage || null,
+            errorSql: isDraftWrite ? null : err.sql || null,
             errorConstraint: err.constraint || null,
-            errorDetails: err.details || null,
-            stack: err.stack,
+            errorDetails: isDraftWrite ? null : err.details || null,
+            stack: isDraftWrite ? null : err.stack,
             method: req.method,
             path: req.originalUrl,
             ip: req.ip || req.socket?.remoteAddress,
             query: maskSensitiveFields(req.query),
-            body: maskSensitiveFields(req.body),
-            rawError: err.originalError
+            body: isDraftWrite ? '[PRIVATE CONSULTATION DRAFT]' : maskSensitiveFields(req.body),
+            rawError: !isDraftWrite && err.originalError
                 ? {
                       message: err.originalError.message,
                       name: err.originalError.name,

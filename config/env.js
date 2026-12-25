@@ -130,6 +130,7 @@ const validateEnv = () => {
         forgotPasswordTokenSecret: getStringEnv('FORGOT_PASSWORD_TOKEN_SECRET', jwtSecret),
         accessTokenExpiresIn: getStringEnv('JWT_EXPIRES_IN', '7d'),
         refreshTokenExpiresIn: getStringEnv('JWT_REFRESH_EXPIRES_IN', '7d'),
+        consultationDraftSyncEnabled: getBooleanEnv('CONSULTATION_DRAFT_SYNC_ENABLED', true),
         db: {
             host: getStringEnv('DB_HOST'),
             port: dbPort,
