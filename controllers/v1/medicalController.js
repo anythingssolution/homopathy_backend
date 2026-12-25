@@ -1055,15 +1055,18 @@ const createRepeatMedicineBillController = asyncHandler(async (req, res) => {
     });
 });
 
-const cancelMedicalDispense = asyncHandler(async (req, res) => {
+const createCancelDispenseHandler = (courierDraftOnly) => asyncHandler(async (req, res) => {
     const consultationId = Number(req.params.consultation_id);
     if (!Number.isSafeInteger(consultationId) || consultationId <= 0) throw new AppError('Invalid prescription', 400);
     const cancellation = await withTransaction(connection => cancelPendingDispense(connection, {
         consultationId, branchId: req.selectedBranchId || null,
-        actorId: req.user.id, deliveryMode: req.body.delivery_mode, reason: req.body.reason,
+        actorId: req.user.id, deliveryMode: courierDraftOnly ? 'COURIER' : req.body?.delivery_mode,
+        reason: req.body?.reason, courierDraftOnly,
     }));
     res.json({ success: true, message: 'Dispensing cancelled', data: cancellation });
 });
+const cancelMedicalDispense = createCancelDispenseHandler(false);
+const cancelCourierDraft = createCancelDispenseHandler(true);
 
 const listMedicalPrescriptions = asyncHandler(async (req, res) => {
     const branchId = req.query.branch_id !== undefined ? toPositiveInt(req.query.branch_id) : null;
@@ -2285,6 +2288,7 @@ const deleteMedicalProductMaster = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+    cancelCourierDraft,
     cancelMedicalDispense,
     buildMedicalPrescriptionListItemResponse,
     listRepeatMedicinePatients,

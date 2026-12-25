@@ -3,6 +3,7 @@ const multer = require('multer');
 const {
     listMedicalPrescriptions,
     cancelMedicalDispense,
+    cancelCourierDraft,
     listPricedMedicalPrescriptions,
     getMedicalPrescription,
     getPatientLastCourierDelivery,
@@ -58,6 +59,7 @@ router.get('/prescriptions/priced', listPricedMedicalPrescriptions);
 router.get('/prescriptions/:consultation_id', authorizeConsultationBranchScope, getMedicalPrescription);
 router.post('/prescriptions/:consultation_id/pricing', authorizeConsultationBranchScope, saveMedicalPrescriptionPricing);
 router.post('/prescriptions/:consultation_id/cancel', authorizeConsultationBranchScope, cancelMedicalDispense);
+router.post('/prescriptions/:consultation_id/cancel-courier', authorizeConsultationBranchScope, cancelCourierDraft);
 router.post('/prescriptions/:consultation_id/process', authorizeConsultationBranchScope, processMedicalPrescription);
 
 module.exports = router;
