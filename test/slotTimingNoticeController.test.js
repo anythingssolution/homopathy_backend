@@ -25,3 +25,11 @@ test('family draft names visiting patient but sends to preferred account WhatsAp
     sample={...sample,status:'Cancelled'};
     await assert.rejects(invoke(),/No current timing update/);
 });
+test('active appointment without a matching timing change returns ordinary appointment draft',async()=>{
+    sample={...sample,status:'Confirmed',notice_planned_at:'2026-10-20 20:00:00'};
+    const result=await invoke();
+    assert.equal(result.data.change_id,null);
+    assert.equal(result.data.old_time,null);
+    assert.match(result.data.message,/appointment ki jankari/);
+    assert.doesNotMatch(result.data.message,/se badalkar/);
+});

@@ -3,7 +3,7 @@ const AppError = require('../../utils/AppError');
 const asyncHandler = require('../../utils/asyncHandler');
 const { getAppointmentPatientColumns, getAppointmentPatientJoin } = require('../../utils/patientFamily');
 const { decorateTokenFields } = require('../../utils/tokenDisplay');
-const { latestNotice, matchingUpdate, buildTimingDraft } = require('../../services/slotTimingNoticeService');
+const { latestNotice, matchingUpdate, buildTimingDraft, isEligible } = require('../../services/slotTimingNoticeService');
 
 const getTimingChangeDraft = asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -20,9 +20,9 @@ const getTimingChangeDraft = asyncHandler(async (req, res) => {
         ${getAppointmentPatientJoin()}
         WHERE a.appointment_id = ? AND a.fk_branch_id = ? LIMIT 1`, [Number(req.params.appointment_id), req.selectedBranchId]);
     if (!row) throw new AppError('Appointment not found in selected branch', 404);
+    if (!isEligible(row)) throw new AppError('No current timing update is available for this appointment. Refresh the list.', 409);
     const notice = await latestNotice(query, { branchId: row.fk_branch_id, slotId: row.fk_slot_id, appointmentDate: row.notice_date });
     const change = matchingUpdate(row, notice);
-    if (!change) throw new AppError('No current timing update is available. Refresh the list.', 409);
     return res.status(200).json({ success: true, data: buildTimingDraft(decorateTokenFields(row), change) });
 });
 module.exports = { getTimingChangeDraft };

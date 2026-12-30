@@ -85,6 +85,15 @@ const minutes = value => {
 };
 const buildTimingDraft = (row, change) => {
     const phone = normalizeWhatsAppPhone(row.whatsapp_number || row.patient_mobile_no);
+    if (!change) {
+        const planned = row.template_start_time || row.notice_planned_at;
+        if (!planned) throw new AppError('Appointment planned time is not available. Refresh the list.', 409);
+        const date = row.notice_date.split('-').reverse().join('/');
+        const newTime = formatClock(planned);
+        const token = row.display_token_display || row.original_token_number || row.token_number;
+        const message = `Namaste ${row.patient_full_name} ji,\nDr. Trivedi Homeopathic Clinic se aapki appointment ki jankari hai.\n\nDate: ${date}\nClinic: ${row.branch_name}\nToken: ${token}\nAapka planned consultation time ${newTime} hai.\n\nKripya planned timing ke anusaar clinic padharein. Yeh anumaanit samay hai; consultation ki pragati ke anusaar thoda antar ho sakta hai.\nDhanyavaad.`;
+        return { change_id: null, appointment_id: Number(row.appointment_id), patient_name: row.patient_full_name, contact_name: row.primary_patient_full_name, is_family_member_booking: Boolean(row.is_family_member_booking), phone, date, branch_name: row.branch_name, old_time: null, new_time: newTime, token, message, whatsapp_url: phone ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : null };
+    }
     const delta = minutes(change.new_slot_start) - minutes(change.old_slot_start);
     const magnitude = Math.abs(delta);
     const offset = `${Math.floor(magnitude / 60) ? `${Math.floor(magnitude / 60)} ghanta ` : ''}${magnitude % 60 ? `${Math.round(magnitude % 60)} minute ` : ''}`.trim();
@@ -94,4 +103,4 @@ const buildTimingDraft = (row, change) => {
     const message = `Namaste ${row.patient_full_name} ji,\nDr. Trivedi Homeopathic Clinic se aapki appointment timing ka update hai.\n\n${date} ko ${row.branch_name} mein doctor ka consultation session ${offset} ${delta > 0 ? 'baad' : 'pehle'} shuru hoga.\n${oldTime ? `Aapka planned consultation time ${oldTime} se badalkar ${newTime} ho gaya hai.` : `Aapka updated planned consultation time ${newTime} hai.`}\nToken: ${row.display_token_display || row.current_token_number || row.token_number}\n\nKripya updated timing ke anusaar clinic padharein. Yeh anumaanit samay hai; consultation ki pragati ke anusaar thoda antar ho sakta hai.\nDhanyavaad.`;
     return { change_id: change.change_id, appointment_id: Number(row.appointment_id), patient_name: row.patient_full_name, contact_name: row.primary_patient_full_name, is_family_member_booking: Boolean(row.is_family_member_booking), phone, date, branch_name: row.branch_name, old_time: oldTime, new_time: newTime, token: row.display_token_display || row.current_token_number || row.token_number, message, whatsapp_url: phone ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : null };
 };
-module.exports = { snapshotTimingAppointments, recordTimingNotice, latestNotice, matchingUpdate, attachTimingNotices, normalizeWhatsAppPhone, buildTimingDraft };
+module.exports = { snapshotTimingAppointments, recordTimingNotice, latestNotice, matchingUpdate, attachTimingNotices, normalizeWhatsAppPhone, buildTimingDraft, isEligible };

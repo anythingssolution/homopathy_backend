@@ -142,6 +142,18 @@ const DOCTOR_APPOINTMENT_SELECT = `SELECT
     a.reception_approved_by,
     a.consultation_payment_status,
     a.consultation_bill_id,
+    cb.id AS consultation_active_bill_id,
+    cb.gross_amount AS consultation_gross_amount,
+    cb.discount_amount AS consultation_discount_amount,
+    cb.total_amount AS consultation_total_amount,
+    cb.paid_amount AS consultation_paid_amount,
+    cb.pending_amount AS consultation_pending_amount,
+    cb.payment_status AS consultation_bill_payment_status,
+    cb.payment_settlement_type AS consultation_bill_settlement_type,
+    (SELECT CASE WHEN COUNT(DISTINCT UPPER(fee_payment.payment_mode)) > 1 THEN 'MIXED'
+                 ELSE MAX(UPPER(fee_payment.payment_mode)) END
+       FROM tbl_bill_payments fee_payment
+       WHERE fee_payment.bill_id = cb.id AND fee_payment.status = 'SUCCESS') AS consultation_payment_mode,
     CASE
         WHEN cb.paid_amount > 0 OR a.reception_status = 'APPROVED_BY_RECEPTION'
         THEN cb.paid_amount

@@ -52,3 +52,13 @@ test('recipient normalization accepts India and international numbers but reject
     assert.equal(normalizeWhatsAppPhone('00447912345678'),'447912345678');
     assert.equal(normalizeWhatsAppPhone('12345'),null);assert.equal(normalizeWhatsAppPhone('0000000000'),null);
 });
+test('ordinary appointment draft uses booked token planned time without claiming a timing change',()=>{
+    const draft=buildTimingDraft({...row(1),template_start_time:'19:15:00',display_token_display:'E-16'},null);
+    assert.equal(draft.change_id,null);
+    assert.equal(draft.old_time,null);
+    assert.equal(draft.new_time,'7:15 PM');
+    assert.match(draft.message,/Token: E-16/);
+    assert.doesNotMatch(draft.message,/badalkar|pehle shuru|baad shuru/);
+    assert.equal(decodeURIComponent(draft.whatsapp_url.split('?text=')[1]),draft.message);
+    assert.throws(()=>buildTimingDraft({...row(1),notice_planned_at:null},null),/planned time is not available/);
+});
